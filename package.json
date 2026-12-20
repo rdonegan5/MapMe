@@ -1,0 +1,17 @@
+{
+  "name": "mapme",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Paste a list of addresses, get a quick order to visit them all. Static site for GitHub Pages.",
+  "license": "GPL-3.0-or-later",
+  "repository": "github:rdonegan5/MapMe",
+  "homepage": "https://rdonegan5.github.io/MapMe/",
+  "type": "module",
+  "scripts": {
+    "start": "node scripts/serve.mjs",
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
