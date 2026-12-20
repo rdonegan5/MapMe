@@ -50,7 +50,7 @@ export function parseLatLon(text) {
  * Google allows at most 9 waypoints between origin and destination in a URL,
  * so longer routes are split into consecutive legs that share their end points.
  */
-export function googleMapsLinks(points, { roundTrip = false, maxWaypoints = 9 } = {}) {
+export function googleMapsLinks(points, { roundTrip = false, maxWaypoints = 9, travelmode = 'driving' } = {}) {
   const seq = roundTrip && points.length > 1 ? [...points, points[0]] : points.slice();
   if (seq.length < 2) return [];
   const fmt = (p) => `${+p.lat.toFixed(6)},${+p.lon.toFixed(6)}`;
@@ -62,7 +62,7 @@ export function googleMapsLinks(points, { roundTrip = false, maxWaypoints = 9 } 
       api: '1',
       origin: fmt(part[0]),
       destination: fmt(part[part.length - 1]),
-      travelmode: 'driving',
+      travelmode,
     });
     const mid = part.slice(1, -1);
     if (mid.length) params.set('waypoints', mid.map(fmt).join('|'));
@@ -80,7 +80,67 @@ export function formatDuration(seconds) {
   return r ? `${h} h ${r} min` : `${h} h`;
 }
 
-/** 12345 → "12.3 km". */
-export function formatDistance(metres) {
-  return metres < 1000 ? `${Math.round(metres)} m` : `${(metres / 1000).toFixed(1)} km`;
+const METRES_PER_MILE = 1609.344;
+
+/** 12345 → "7.7 mi" (units 'mi', the default) or "12.3 km" (units 'km'). */
+export function formatDistance(metres, units = 'mi') {
+  if (units === 'km') return metres < 1000 ? `${Math.round(metres)} m` : `${(metres / 1000).toFixed(1)} km`;
+  const miles = metres / METRES_PER_MILE;
+  if (miles < 0.1) return `${Math.round((metres * 3.28084) / 10) * 10} ft`;
+  return `${miles.toFixed(1)} mi`;
+}
+
+const median = (xs) => {
+  const s = xs.slice().sort((a, b) => a - b);
+  const mid = s.length >> 1;
+  return s.length % 2 ? s[mid] : (s[mid - 1] + s[mid]) / 2;
+};
+const centreOf = (pts) => ({ lat: median(pts.map((p) => p.lat)), lon: median(pts.map((p) => p.lon)) });
+
+/** Indices of points more than `limitM` metres from the median of the other points (needs at least 3 points). */
+export function outliers(points, limitM = 150000) {
+  if (points.length < 3) return [];
+  return points.flatMap((p, i) => (haversine(p, centreOf(points.filter((_, j) => j !== i))) > limitM ? [i] : []));
+}
+
+/** Box around points, padded by padM metres: [west, south, east, north] in degrees. */
+export function boundingBox(points, padM = 30000) {
+  const lats = points.map((p) => p.lat);
+  const lons = points.map((p) => p.lon);
+  const dLat = padM / 111320;
+  const midLat = (Math.min(...lats) + Math.max(...lats)) / 2;
+  const dLon = padM / (111320 * Math.max(0.1, Math.cos((midLat * Math.PI) / 180)));
+  return [
+    Math.max(-180, Math.min(...lons) - dLon),
+    Math.max(-90, Math.min(...lats) - dLat),
+    Math.min(180, Math.max(...lons) + dLon),
+    Math.min(90, Math.max(...lats) + dLat),
+  ];
+}
+
+/** Straight-line fallback speeds per travel mode. */
+export const MODE_SPEED_KMH = { car: FALLBACK_SPEED_KMH, bike: 15, foot: 5 };
+
+/**
+ * When an address matches several places, choose the one that fits the trip:
+ * for each stop, the candidate closest to the median of the other stops' top matches.
+ * Stops with a single candidate (or a `fixed` choice) are left alone.
+ * @param {{lat:number, lon:number}[][]} candidates  per stop, in the geocoder's ranking order
+ * @param {(number|null)[]} [fixed]                   per stop, a choice the user made (kept as-is)
+ * @returns {number[]} chosen candidate index per stop
+ */
+export function pickByProximity(candidates, fixed = []) {
+  const top = candidates.map((c, i) => c[fixed[i] ?? 0]);
+  return candidates.map((cands, i) => {
+    if (fixed[i] != null) return fixed[i];
+    if (cands.length < 2) return 0;
+    const others = top.filter((_, j) => j !== i && top[j]);
+    if (others.length < 2) return 0;
+    const centre = centreOf(others);
+    let best = 0;
+    cands.forEach((c, k) => {
+      if (haversine(c, centre) < haversine(cands[best], centre)) best = k;
+    });
+    return best;
+  });
 }

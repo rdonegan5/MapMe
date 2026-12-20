@@ -3,8 +3,10 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>MapMe: quickest order to visit your stops</title>
-    <meta name="description" content="Paste a list of addresses and MapMe finds a quick order to visit them all." />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="theme-color" content="#2f6f73" />
+    <title>MapMe: the quickest order to visit all your stops</title>
+    <meta name="description" content="Paste a list of addresses and MapMe finds a quick order to visit them all, with a map, arrival times and a Google Maps link. Free, no sign-up." />
     <link
       rel="stylesheet"
       href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
@@ -12,15 +14,36 @@
       crossorigin=""
     />
     <link rel="stylesheet" href="style.css" />
+    <link rel="icon" href="favicon.svg" type="image/svg+xml" />
   </head>
   <body>
+    <main id="map" aria-label="Map"></main>
+
     <aside id="panel">
-      <h1>MapMe</h1>
-      <p class="sub">Paste your stops, one per line. MapMe finds a quick order to visit them all.</p>
+      <header>
+        <h1>MapMe</h1>
+        <p class="sub">Paste your stops, one per line. MapMe finds a quick order to visit them all.</p>
+      </header>
 
       <form id="form">
-        <label for="stops">Stops (addresses, or <code>lat, lon</code>)</label>
-        <textarea id="stops" rows="9" spellcheck="false" placeholder="10 Downing Street, London&#10;British Museum, London&#10;Tower of London&#10;51.5007, -0.1246"></textarea>
+        <label for="stops">Stops (addresses or <code>lat, lon</code>)</label>
+        <textarea id="stops" rows="8" spellcheck="false" placeholder="The White House, Washington, DC&#10;Lincoln Memorial&#10;Union Station, Washington, DC&#10;38.8887, -77.0260"></textarea>
+
+        <div class="row">
+          <label>Travel by
+            <select id="mode">
+              <option value="car">Car</option>
+              <option value="bike">Bike</option>
+              <option value="foot">Walking</option>
+            </select>
+          </label>
+          <label>Leave at
+            <input type="time" id="depart" />
+          </label>
+          <label>Stay at each stop
+            <span class="suffix"><input type="number" id="dwell" min="0" max="1440" step="5" value="0" inputmode="numeric" /> min</span>
+          </label>
+        </div>
 
         <fieldset>
           <legend>Route shape</legend>
@@ -32,28 +55,50 @@
 
         <div class="buttons">
           <button type="submit" id="go">Find route</button>
-          <button type="button" id="example" class="secondary">Example</button>
+          <button type="button" id="example" class="secondary">Try an example</button>
         </div>
       </form>
 
       <div id="status" role="status" aria-live="polite"></div>
 
       <section id="result" hidden>
-        <h2>Route <span id="total"></span></h2>
+        <h2>Your route</h2>
+        <p id="total"></p>
+        <p class="hint">Drag a pin on the map to fix a wrong location.</p>
         <ol id="list"></ol>
-        <div id="gmaps"></div>
+        <div id="actions"></div>
       </section>
 
+      <details id="settings">
+        <summary>Settings</summary>
+        <label>Distances in
+          <select id="units">
+            <option value="mi">miles</option>
+            <option value="km">kilometres</option>
+          </select>
+        </label>
+        <label for="orskey">Your OpenRouteService key (optional)</label>
+        <input type="password" id="orskey" autocomplete="off" spellcheck="false" placeholder="paste a free key to use OpenRouteService" />
+        <p class="hint">
+          With a free key from <a href="https://openrouteservice.org/dev/#/signup" target="_blank" rel="noopener">openrouteservice.org</a>,
+          MapMe uses OpenRouteService for travel times instead of the shared free servers. The key stays in this browser
+          and is sent only to OpenRouteService.
+        </p>
+        <button type="button" id="clearcache" class="secondary small">Forget saved lookups</button>
+      </details>
+
       <footer>
-        Geocoding by <a href="https://nominatim.openstreetmap.org/" target="_blank" rel="noopener">Nominatim</a>
-        (max 1 lookup per second, results cached in your browser) · Travel times by the
-        <a href="https://project-osrm.org/" target="_blank" rel="noopener">OSRM</a> demo server · Map data ©
-        <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors.
-        Your stops are sent only to these services.
+        Places from <a href="https://nominatim.openstreetmap.org/" target="_blank" rel="noopener">Nominatim</a>
+        (one lookup per second; results are remembered in your browser). Routes from the
+        <a href="https://project-osrm.org/" target="_blank" rel="noopener">OSRM</a> demo server (car) and
+        <a href="https://routing.openstreetmap.de/about.html" target="_blank" rel="noopener">FOSSGIS</a> (bike, walking),
+        or OpenRouteService with your key. Map data ©
+        <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors;
+        <a href="https://www.openstreetmap.org/fixthemap" target="_blank" rel="noopener">fix the map</a>.
+        Your stops are sent only to these services. MapMe has no server, cookies or tracking.
+        <a href="https://github.com/rdonegan5/MapMe" target="_blank" rel="noopener">Source</a> (GPL-3.0).
       </footer>
     </aside>
-
-    <main id="map"></main>
 
     <script
       src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"

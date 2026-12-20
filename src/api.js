@@ -1,18 +1,42 @@
-// Network calls to free OpenStreetMap services, used directly from the browser.
-// Nominatim usage policy: at most 1 request per second, cache results, show attribution.
-//   https://operations.osmfoundation.org/policies/nominatim/
-// OSRM demo server: fair use only, driving profile, no guarantees.
-//   https://github.com/Project-OSRM/osrm-backend/wiki/Demo-server
+// Network calls, made directly from the visitor's browser.
+//
+// Free services (no key), each limited to 1 request per second by this page:
+//   Geocoding: Nominatim, https://operations.osmfoundation.org/policies/nominatim/
+//   Driving:   OSRM demo server, https://github.com/Project-OSRM/osrm-backend/wiki/Demo-server
+//   Walking / cycling: FOSSGIS OSRM servers, https://routing.openstreetmap.de/about.html
+// Optional: a visitor's own OpenRouteService key (stored only in their browser)
+//   replaces the free routing servers for all three modes.
 
-import { haversine, straightLineEstimate } from './geo.js';
+import { haversine, straightLineEstimate, straightLineMatrix, MODE_SPEED_KMH } from './geo.js';
 
 const NOMINATIM = 'https://nominatim.openstreetmap.org/search';
-const OSRM = 'https://router.project-osrm.org';
-const NOMINATIM_GAP_MS = 1100; // a little over 1 s between requests
-const CACHE_PREFIX = 'mapme:geo:v1:';
+const OSRM_BASE = {
+  car: 'https://router.project-osrm.org',
+  bike: 'https://routing.openstreetmap.de/routed-bike',
+  foot: 'https://routing.openstreetmap.de/routed-foot',
+};
+const ORS = 'https://api.openrouteservice.org/v2';
+const ORS_PROFILE = { car: 'driving-car', bike: 'cycling-regular', foot: 'foot-walking' };
+const GAP_MS = 1100; // a little over 1 s between requests to the same service
+const CACHE_PREFIX = 'mapme:geo:v2:';
+const MAX_CANDIDATES = 5;
 
-let lastNominatim = 0;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// One queue per host, so requests to the same service are at least GAP_MS apart.
+const lastCall = new Map();
+async function politeFetch(url, init) {
+  const host = new URL(url).host;
+  const prev = lastCall.get(host) || Promise.resolve(0);
+  const turn = prev.then(async (t) => {
+    const wait = t + GAP_MS - Date.now();
+    if (wait > 0) await sleep(wait);
+    return Date.now();
+  });
+  lastCall.set(host, turn.catch(() => Date.now()));
+  await turn;
+  return fetch(url, init);
+}
 
 function cacheGet(key) {
   try {
@@ -30,66 +54,128 @@ function cacheSet(key, value) {
   }
 }
 
-/** Address → {lat, lon, label} or null when nothing is found. Cached; rate-limited. */
-export async function geocode(query) {
-  const key = query.trim().toLowerCase().replace(/\s+/g, ' ');
+/**
+ * Address → up to 5 candidates [{lat, lon, label}], best first ([] when nothing is found).
+ * `viewbox` ([west, south, east, north]) restricts the search to that area.
+ * Cached in localStorage; at most one Nominatim request per second.
+ */
+export async function geocode(query, { viewbox = null } = {}) {
+  const box = viewbox ? viewbox.map((v) => v.toFixed(2)).join(',') : '';
+  const key = query.trim().toLowerCase().replace(/\s+/g, ' ') + (box ? `|${box}` : '');
   const cached = cacheGet(key);
   if (cached) return cached;
-
-  const wait = lastNominatim + NOMINATIM_GAP_MS - Date.now();
-  if (wait > 0) await sleep(wait);
-  lastNominatim = Date.now();
-
-  const url = `${NOMINATIM}?${new URLSearchParams({ q: query, format: 'jsonv2', limit: '1' })}`;
-  const res = await fetch(url, { headers: { Accept: 'application/json' } });
+  const params = new URLSearchParams({ q: query, format: 'jsonv2', limit: String(MAX_CANDIDATES) });
+  if (box) {
+    params.set('viewbox', box);
+    params.set('bounded', '1');
+  }
+  const url = `${NOMINATIM}?${params}`;
+  const res = await politeFetch(url, { headers: { Accept: 'application/json' } });
   if (!res.ok) throw new Error(`Nominatim returned ${res.status}`);
-  const [hit] = await res.json();
-  if (!hit) return null;
-  const result = { lat: Number(hit.lat), lon: Number(hit.lon), label: hit.display_name };
-  cacheSet(key, result);
+  const hits = await res.json();
+  const result = hits.map((h) => ({ lat: Number(h.lat), lon: Number(h.lon), label: h.display_name }));
+  if (result.length || box) cacheSet(key, result); // area searches are cached even when empty
   return result;
 }
 
 const coordPath = (points) => points.map((p) => `${p.lon.toFixed(6)},${p.lat.toFixed(6)}`).join(';');
 
-/**
- * Driving duration (s) and distance (m) matrices from the OSRM table service.
- * Unreachable pairs (null) are filled with straight-line estimates.
- * @returns {{durations:number[][], distances:number[][], source:'osrm', patched:number}}
- */
-export async function osrmTable(points) {
-  const url = `${OSRM}/table/v1/driving/${coordPath(points)}?annotations=duration,distance`;
-  const res = await fetch(url);
-  if (!res.ok) throw new Error(`OSRM table returned ${res.status}`);
-  const data = await res.json();
-  if (data.code !== 'Ok') throw new Error(`OSRM table: ${data.message || data.code}`);
+function fillGaps(points, durations, distances, mode) {
   let patched = 0;
+  const speed = MODE_SPEED_KMH[mode];
   const fill = (matrix, field) =>
     matrix.map((row, i) =>
       row.map((v, j) => {
         if (v !== null && v !== undefined) return v;
         patched++;
-        return i === j ? 0 : straightLineEstimate(points[i], points[j])[field];
+        return i === j ? 0 : straightLineEstimate(points[i], points[j], speed)[field];
       }),
     );
   return {
-    durations: fill(data.durations, 'duration'),
-    distances: data.distances ? fill(data.distances, 'distance') : points.map((a) => points.map((b) => haversine(a, b))),
-    source: 'osrm',
+    durations: fill(durations, 'duration'),
+    distances: distances ? fill(distances, 'distance') : points.map((a) => points.map((b) => haversine(a, b))),
     patched,
   };
 }
 
-/** Road geometry for the ordered stops as [[lat, lon], ...], or null if OSRM can't route it. */
-export async function osrmRouteLine(points) {
+async function osrmTable(points, mode) {
+  const url = `${OSRM_BASE[mode]}/table/v1/driving/${coordPath(points)}?annotations=duration,distance`;
+  const res = await politeFetch(url);
+  if (!res.ok) throw new Error(`routing server returned ${res.status}`);
+  const data = await res.json();
+  if (data.code !== 'Ok') throw new Error(`routing server: ${data.message || data.code}`);
+  return fillGaps(points, data.durations, data.distances, mode);
+}
+
+async function osrmLine(points, mode) {
+  const url = `${OSRM_BASE[mode]}/route/v1/driving/${coordPath(points)}?overview=full&geometries=geojson`;
+  const res = await politeFetch(url);
+  if (!res.ok) return null;
+  const data = await res.json();
+  if (data.code !== 'Ok' || !data.routes?.length) return null;
+  return data.routes[0].geometry.coordinates.map(([lon, lat]) => [lat, lon]);
+}
+
+async function orsPost(path, key, body) {
+  const res = await fetch(`${ORS}${path}`, {
+    method: 'POST',
+    headers: { Authorization: key, 'Content-Type': 'application/json', Accept: 'application/json, application/geo+json' },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) {
+    let msg = `${res.status}`;
+    try {
+      const j = await res.json();
+      msg = j.error?.message || j.error || msg;
+    } catch {
+      /* not JSON */
+    }
+    throw new Error(`OpenRouteService: ${msg}`);
+  }
+  return res.json();
+}
+
+async function orsTable(points, mode, key) {
+  const data = await orsPost(`/matrix/${ORS_PROFILE[mode]}`, key, {
+    locations: points.map((p) => [p.lon, p.lat]),
+    metrics: ['duration', 'distance'],
+    units: 'm',
+  });
+  return fillGaps(points, data.durations, data.distances, mode);
+}
+
+async function orsLine(points, mode, key) {
+  const data = await orsPost(`/directions/${ORS_PROFILE[mode]}/geojson`, key, { coordinates: points.map((p) => [p.lon, p.lat]) });
+  return data.features?.[0]?.geometry?.coordinates?.map(([lon, lat]) => [lat, lon]) ?? null;
+}
+
+/** Human-readable name of the service used for a mode. */
+export function providerName(mode, orsKey) {
+  if (orsKey) return 'OpenRouteService';
+  return mode === 'car' ? 'OSRM demo server' : 'FOSSGIS routing server';
+}
+
+/**
+ * Travel-time (s) and distance (m) matrices for `mode` ('car' | 'bike' | 'foot').
+ * Falls back to straight-line estimates if the service fails.
+ * @returns {{durations:number[][], distances:number[][], source:'road'|'straight', patched:number, error?:string}}
+ */
+export async function travelMatrix(points, mode, orsKey) {
   try {
-    const url = `${OSRM}/route/v1/driving/${coordPath(points)}?overview=full&geometries=geojson`;
-    const res = await fetch(url);
-    if (!res.ok) return null;
-    const data = await res.json();
-    if (data.code !== 'Ok' || !data.routes?.length) return null;
-    return data.routes[0].geometry.coordinates.map(([lon, lat]) => [lat, lon]);
-  } catch {
+    const m = orsKey ? await orsTable(points, mode, orsKey) : await osrmTable(points, mode);
+    return { ...m, source: 'road' };
+  } catch (err) {
+    console.warn('Routing failed, using straight lines', err);
+    return { ...straightLineMatrix(points, MODE_SPEED_KMH[mode]), source: 'straight', patched: 0, error: err.message };
+  }
+}
+
+/** Road geometry through the ordered stops as [[lat, lon], ...], or null. */
+export async function routeLine(points, mode, orsKey) {
+  try {
+    return orsKey ? await orsLine(points, mode, orsKey) : await osrmLine(points, mode);
+  } catch (err) {
+    console.warn('Route geometry failed', err);
     return null;
   }
 }

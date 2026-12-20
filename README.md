@@ -1,43 +1,61 @@
 # MapMe
 
-Paste a list of addresses and MapMe finds a quick order to visit them all, shows it on a map
-with a numbered list and total driving time, and hands the route to Google Maps.
+Paste a list of addresses and MapMe finds a quick order to visit them all. It shows the route on a map with a
+numbered list, arrival times and the total, and hands the route to Google Maps.
 
-It is a static site with no build step, no server and no API keys, hosted on GitHub Pages:
-**https://rdonegan5.github.io/MapMe/**
+**Use it: https://rdonegan5.github.io/MapMe/**
 
-Licensed under the GNU GPL v3 (see `LICENSE`).
+It is a static site with no build step, no server, no sign-up, no cookies and no tracking.
+Licensed under the GNU GPL v3 or later (see `LICENSE`).
+
+## Features
+
+- Car, bike or walking routes; start at the first stop, start and end at fixed stops, round trip, or any order.
+- Departure time and time spent at each stop (one value for all, or per stop), giving arrival and finish times.
+- Share link: the whole trip (stops, pins, options) is kept in the URL `#fragment`, so you can bookmark or send it.
+  The fragment is never sent to any server.
+- Fix locations: drag a pin, or pick another match when an address is ambiguous. MapMe prefers the match nearest the
+  rest of the trip, and says so when it does.
+- "Open in Google Maps" links (split into parts above 10 stops) and copy buttons.
+- Miles or kilometres (miles by default), 12- or 24-hour clock from your browser's locale, light and dark themes,
+  phone layout.
 
 ## Run locally
 
 ```
 npm start      # http://localhost:8080 (any static server works; file:// does not, because of ES modules)
-npm test       # solver and helper unit tests (node --test, no dependencies)
+npm test       # unit tests (node --test, no dependencies)
 ```
 
 ## How it works
 
-1. **Geocoding**: each line goes to [Nominatim](https://nominatim.openstreetmap.org/), no more than one request per second
-   (its [usage policy](https://operations.osmfoundation.org/policies/nominatim/)), and results are cached in `localStorage`.
-   A line like `51.50, -0.12` is used as coordinates directly.
-2. **Travel times**: one call to the [OSRM demo server](https://github.com/Project-OSRM/osrm-backend/wiki/Demo-server)
-   `table` service gives driving durations and distances between all stops. If that fails, MapMe falls back to
-   straight-line distance × 1.3 at 50 km/h and says so.
-3. **Order** (`src/solver.js`): nearest-neighbour (from every allowed start), then local search with 2-opt
-   reversals and single-stop moves until nothing improves. Works on asymmetric matrices.
-   Options: fixed start, fixed start and end, round trip, or free.
-4. **Output**: Leaflet + OpenStreetMap map (road geometry from OSRM `route`), numbered list with leg times,
-   total, and "Open in Google Maps" links (split into parts, because Google allows at most 9 waypoints per link).
+1. **Geocoding**: [Nominatim](https://nominatim.openstreetmap.org/), up to 5 matches per address, no more than one request
+   per second ([usage policy](https://operations.osmfoundation.org/policies/nominatim/)), cached in `localStorage`.
+   `lat, lon` lines skip geocoding. If a stop lands more than 150 km from all the others, it is looked up once more
+   inside the trip's area.
+2. **Travel times**: one `table` request gives times and distances between all stops. Car uses the
+   [OSRM demo server](https://github.com/Project-OSRM/osrm-backend/wiki/Demo-server); bike and walking use the
+   [FOSSGIS servers](https://routing.openstreetmap.de/about.html). Both allow light, non-commercial use at 1 request per
+   second, which MapMe respects. With a visitor's own free [OpenRouteService](https://openrouteservice.org/) key
+   (Settings; stored only in their browser) ORS is used instead. If routing fails, MapMe falls back to straight-line
+   distance × 1.3 at a typical speed for the mode, and says so.
+3. **Order** (`src/solver.js`): nearest-neighbour (from every allowed start), then local search with 2-opt reversals and
+   single-stop moves until nothing improves. Works on asymmetric matrices (one-way streets).
+4. **Output**: Leaflet + OpenStreetMap tiles, road geometry from the same routing service.
 
-Limits: up to 50 stops; driving only (the OSRM demo server only serves the car profile). The free services are
-shared and best-effort: for heavy use, run your own Nominatim/OSRM or switch to a hosted provider.
+Limits: up to 40 stops. The free services are shared and best-effort; if MapMe gets popular, the next step is the ORS
+key for everyone or a self-hosted router.
 
 ## Files
 
-- `index.html`, `style.css`: page
-- `src/app.js`: UI and map
-- `src/api.js`: Nominatim and OSRM calls
-- `src/geo.js`: distance, fallback matrix, Google Maps links, formatting
-- `src/solver.js`: route-order solver
-- `test/solver.test.js`: unit tests
-- `scripts/serve.mjs`: local static server
+| File | What |
+|---|---|
+| `index.html`, `style.css`, `favicon.svg` | page |
+| `src/app.js` | UI, map, state, share links |
+| `src/api.js` | Nominatim, OSRM/FOSSGIS and OpenRouteService calls, per-service rate limit |
+| `src/geo.js` | distances, fallback matrix, ambiguity handling, Google Maps links, formatting |
+| `src/schedule.js` | arrival/leave times |
+| `src/share.js` | URL fragment encode/decode |
+| `src/solver.js` | route-order solver |
+| `test/*.test.js` | unit tests |
+| `scripts/serve.mjs` | local static server |
