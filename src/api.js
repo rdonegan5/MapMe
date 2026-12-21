@@ -60,11 +60,12 @@ function cacheSet(key, value) {
  * `viewbox` ([west, south, east, north]) restricts the search to that area.
  * Cached in localStorage; at most one Nominatim request per second.
  */
-export async function geocode(query, { viewbox = null } = {}) {
+export async function geocode(query, { viewbox = null, onWait = null } = {}) {
   const box = viewbox ? viewbox.map((v) => v.toFixed(2)).join(',') : '';
   const key = query.trim().toLowerCase().replace(/\s+/g, ' ') + (box ? `|${box}` : '');
   const cached = cacheGet(key);
   if (cached) return cached;
+  onWait?.(); // only when we actually go to the network
   const params = new URLSearchParams({ q: query, format: 'jsonv2', limit: String(MAX_CANDIDATES) });
   if (box) {
     params.set('viewbox', box);

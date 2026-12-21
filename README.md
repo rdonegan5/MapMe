@@ -11,9 +11,9 @@ Licensed under the GNU GPL v3 or later (see `LICENSE`).
 ## Features
 
 - Full-screen map with a floating card (computer) or a bottom sheet you can drag (phone).
-- One row per stop (paste several lines into a row, or use "Paste a list"); rows show their route number after solving.
-- Simple map by default (OpenFreeMap "positron" vector tiles with a light tint, real dark style in dark mode),
-  or the detailed OpenStreetMap map with one tap. If MapLibre/WebGL can't load, a softened OSM map is used.
+- One row per destination: drag the handle (or use arrow keys) to reorder, paste several lines into a row, or use "Paste a list". Rows show their route number after solving.
+- Simple map by default: OpenFreeMap "liberty" vector tiles repainted with a soft, friendly palette (and a dusk palette in dark mode), or the detailed OpenStreetMap map with one tap. Smooth zooming (MapLibre GL).
+- Routing results are cached in the browser for 3 hours (travel times in a stop-order-independent form), so revisiting or reordering a route is instant.
 - Car, bike or walking routes; start at the first stop, start and end at fixed stops, round trip, or any order.
 - Departure time and time spent at each stop (one value for all, or per stop), giving arrival and finish times.
 - Share link: the whole trip (stops, pins, options) is kept in the URL `#fragment`, so you can bookmark or send it.
@@ -46,9 +46,7 @@ npm test       # unit tests (node --test, no dependencies)
    distance × 1.3 at a typical speed for the mode. MapMe says which one it used.
 3. **Order** (`src/solver.js`): nearest-neighbour (from every allowed start), then local search with 2-opt reversals and
    single-stop moves until nothing improves. Works on asymmetric matrices (one-way streets).
-4. **Output**: Leaflet; simple map from [OpenFreeMap](https://openfreemap.org/) via MapLibre GL
-   (loaded on demand, pinned with integrity hashes), detailed map from OpenStreetMap tiles; road geometry from the
-   same routing service.
+4. **Output**: [MapLibre GL](https://maplibre.org/) map; simple style from [OpenFreeMap](https://openfreemap.org/) (`src/mapstyle.js` repaints it), detailed style from OpenStreetMap raster tiles; road geometry from the same routing service.
 
 Limits: up to 40 stops. The free services are shared and best-effort; if MapMe gets popular, the next step is the ORS
 key for everyone or a self-hosted router.
@@ -63,6 +61,8 @@ key for everyone or a self-hosted router.
 | `src/geo.js` | distances, fallback matrix, ambiguity handling, Google Maps links, formatting |
 | `src/schedule.js` | arrival/leave times |
 | `src/share.js` | URL fragment encode/decode |
+| `src/cache.js` | short-lived routing cache |
+| `src/mapstyle.js` | map palettes and styles |
 | `src/solver.js` | route-order solver |
 | `test/*.test.js` | unit tests |
 | `scripts/serve.mjs` | local static server |
