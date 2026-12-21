@@ -1,12 +1,12 @@
 // UI: stops, options, geocoding, travel times, solving, map, results, sharing.
 /* global maplibregl */
-import { solveRoute } from './solver.js?v=202612210217';
-import { geocode, travelMatrix, routeLine, providerName } from './api.js?v=202612210217';
-import { parseLatLon, googleMapsLinks, formatDuration, formatDistance, pickByProximity, outliers, boundingBox, MODE_SPEED_KMH } from './geo.js?v=202612210217';
-import { buildSchedule, parseClock, formatClock } from './schedule.js?v=202612210217';
-import { encodeState, decodeState } from './share.js?v=202612210217';
-import { makeCache, canonicalOrder } from './cache.js?v=202612210217';
-import { LIBERTY_URL, softenLiberty, osmRasterStyle } from './mapstyle.js?v=202612210217';
+import { solveRoute } from './solver.js?v=202612210249';
+import { geocode, travelMatrix, routeLine, providerName } from './api.js?v=202612210249';
+import { parseLatLon, googleMapsLinks, formatDuration, formatDistance, pickByProximity, outliers, boundingBox, MODE_SPEED_KMH } from './geo.js?v=202612210249';
+import { buildSchedule, parseClock, formatClock } from './schedule.js?v=202612210249';
+import { encodeState, decodeState } from './share.js?v=202612210249';
+import { makeCache, canonicalOrder } from './cache.js?v=202612210249';
+import { LIBERTY_URL, detailedStyle, simpleStyle } from './mapstyle.js?v=202612210249';
 
 const MAX_STOPS = 40; // be gentle with the shared free services
 const TEXT_KEY = 'mapme:last-input';
@@ -95,18 +95,23 @@ function shapeOptions(n) {
   }
 }
 
-// ---------- Map (MapLibre: smooth zoom, vector "simple" style, raster "detailed" style) ----------
+// ---------- Map (MapLibre: smooth zoom; "simple" and "detailed" styles both from OpenFreeMap) ----------
 let map = null;
 let libertyJson = null;
+const OSM_FALLBACK = (dark) => ({
+  version: 8,
+  sources: { osm: { type: 'raster', tiles: ['https://tile.openstreetmap.org/{z}/{x}/{y}.png'], tileSize: 256, maxzoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors' } },
+  layers: [{ id: 'osm', type: 'raster', source: 'osm', paint: dark ? { 'raster-brightness-max': 0.75, 'raster-saturation': -0.2 } : {} }],
+});
 async function styleFor(style = mapStyle) {
   const dark = darkQuery.matches;
-  if (style === 'detailed') return osmRasterStyle(dark);
   try {
     libertyJson ??= await (await fetch(LIBERTY_URL)).json();
-    return softenLiberty(structuredClone(libertyJson), dark);
+    const copy = structuredClone(libertyJson);
+    return style === 'detailed' ? detailedStyle(copy, dark) : simpleStyle(copy, dark);
   } catch (err) {
-    console.warn('Simple map style unavailable; using OpenStreetMap', err);
-    return osmRasterStyle(dark);
+    console.warn('Map style unavailable; using plain OpenStreetMap tiles', err);
+    return OSM_FALLBACK(dark);
   }
 }
 
@@ -196,8 +201,8 @@ function addRouteLayers() {
   map.addSource('route', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
   // Under the labels, so street and place names stay readable on top of the route.
   const firstLabel = map.getStyle().layers.find((l) => l.type === 'symbol')?.id;
-  map.addLayer({ id: 'route-casing', type: 'line', source: 'route', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-width': 10, 'line-opacity': 0.85 } }, firstLabel);
-  map.addLayer({ id: 'route-line', type: 'line', source: 'route', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-width': 5.5 } }, firstLabel);
+  map.addLayer({ id: 'route-casing', type: 'line', source: 'route', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-width': 9 } }, firstLabel);
+  map.addLayer({ id: 'route-line', type: 'line', source: 'route', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-width': 6 } }, firstLabel);
 }
 
 /** Room the panel takes up, so routes aren't hidden under it. */
@@ -598,8 +603,9 @@ function drawLine() {
   const seq = order.map((i) => stops[i]);
   const coords = line ? line.map(([lat, lon]) => [lon, lat]) : [...seq, ...(roundTrip ? [seq[0]] : [])].map((s) => [s.lon, s.lat]);
   map.getSource('route').setData({ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: coords } });
-  map.setPaintProperty('route-casing', 'line-color', darkQuery.matches ? '#14191c' : '#ffffff');
-  map.setPaintProperty('route-line', 'line-color', cssVar('--accent', '#1aa58c'));
+  // Mint line with a dark-green edge, so it reads on parks and pale streets alike.
+  map.setPaintProperty('route-casing', 'line-color', cssVar('--route-edge', '#0f7a52'));
+  map.setPaintProperty('route-line', 'line-color', cssVar('--accent', '#34d399'));
   map.setPaintProperty('route-line', 'line-dasharray', line ? null : [1.5, 1.5]);
 }
 
@@ -814,6 +820,28 @@ els.orskey.addEventListener('change', () => {
     /* storage unavailable */
   }
   if (current) run();
+});
+const settingsBtn = $('settingsbtn');
+const settingsBox = $('settings');
+function showSettings(open) {
+  settingsBox.hidden = !open;
+  settingsBtn.setAttribute('aria-expanded', String(open));
+  if (open) {
+    if (phoneQuery.matches && els.panel.dataset.sheet === 'peek') setSheet('half');
+    els.panel.querySelector('.scroll').scrollTo({ top: 0, behavior: 'smooth' });
+    els.units.focus();
+  }
+}
+settingsBtn.addEventListener('click', () => showSettings(settingsBox.hidden));
+$('settingsclose').addEventListener('click', () => {
+  showSettings(false);
+  settingsBtn.focus();
+});
+settingsBox.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') {
+    showSettings(false);
+    settingsBtn.focus();
+  }
 });
 els.clearcache.addEventListener('click', () => {
   Object.keys(storage || {})

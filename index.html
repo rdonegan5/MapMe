@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="color-scheme" content="light dark" />
-    <meta name="theme-color" content="#0b7a66" />
+    <meta name="theme-color" content="#eaf0e8" />
     <title>MapMe: the quickest order to visit all your stops</title>
     <meta name="description" content="Add your stops and MapMe finds a quick order to visit them all, with a map, arrival times and a Google Maps link. Free, no sign-up." />
     <link
@@ -13,8 +13,8 @@
       integrity="sha384-uTttxo/aOKbdE5RlD/SPzSDoDmNvGlUYPjONi2MN/b7c9HPSvW07OIuyP7uL6jxK"
       crossorigin="anonymous"
     />
-    <link rel="stylesheet" href="style.css?v=202612210217" />
-    <link rel="icon" href="favicon.svg?v=202612210217" type="image/svg+xml" />
+    <link rel="stylesheet" href="style.css?v=202612210249" />
+    <link rel="icon" href="favicon.svg?v=202612210249" type="image/svg+xml" />
   </head>
   <body>
     <div id="map" aria-label="Map"></div>
@@ -25,7 +25,32 @@
       <div class="scroll">
         <header class="brand">
           <h1>Destinations</h1>
+          <button type="button" id="settingsbtn" class="settings-btn" aria-expanded="false" aria-controls="settings">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.2" /><path d="M12 2.8v2.4M12 18.8v2.4M21.2 12h-2.4M5.2 12H2.8M18.5 5.5l-1.7 1.7M7.2 16.8l-1.7 1.7M18.5 18.5l-1.7-1.7M7.2 7.2 5.5 5.5" /></svg>
+            <span>Settings</span>
+          </button>
         </header>
+
+        <section id="settings" class="card" hidden aria-label="Settings">
+          <div class="card-head">
+            <h2>Settings</h2>
+            <button type="button" id="settingsclose" class="remove" aria-label="Close settings">×</button>
+          </div>
+          <label class="field">Distances in
+            <select id="units">
+              <option value="mi">miles</option>
+              <option value="km">kilometers</option>
+            </select>
+          </label>
+          <label class="field" for="orskey">OpenRouteService key (optional)</label>
+          <input type="password" id="orskey" autocomplete="off" spellcheck="false" placeholder="Paste your free key" />
+          <p class="hint">
+            With your own free key from <a href="https://openrouteservice.org/dev/#/signup" target="_blank" rel="noopener">openrouteservice.org</a>,
+            MapMe gets travel times from OpenRouteService first, and uses the shared free servers only if that fails.
+            Your key stays in this browser and is sent only to OpenRouteService.
+          </p>
+          <button type="button" id="clearcache" class="secondary small">Forget saved places and routes</button>
+        </section>
 
         <section id="plan" aria-label="Your stops">
           <ol id="rows" class="rows"></ol>
@@ -89,23 +114,6 @@
           <div id="actions"></div>
         </section>
 
-        <details id="settings">
-          <summary>Settings</summary>
-          <label>Distances in
-            <select id="units">
-              <option value="mi">miles</option>
-              <option value="km">kilometers</option>
-            </select>
-          </label>
-          <label for="orskey">OpenRouteService key (optional)</label>
-          <input type="password" id="orskey" autocomplete="off" spellcheck="false" placeholder="Paste your free key" />
-          <p class="hint">
-            With your own free key from <a href="https://openrouteservice.org/dev/#/signup" target="_blank" rel="noopener">openrouteservice.org</a>,
-            MapMe gets travel times from OpenRouteService first, and uses the shared free servers only if that fails.
-            Your key stays in this browser and is sent only to OpenRouteService.
-          </p>
-          <button type="button" id="clearcache" class="secondary small">Forget saved place lookups</button>
-        </details>
 
         <footer class="muted">
           <strong>MapMe</strong> · Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>
@@ -127,6 +135,6 @@
       integrity="sha384-X6kbdejl82fAIaiA17OIV7LfhWyT6rQvwuUjE6h1+vcrMM+DMjVkzy6lgHDrNksF"
       crossorigin="anonymous"
     ></script>
-    <script type="module" src="src/app.js?v=202612210217"></script>
+    <script type="module" src="src/app.js?v=202612210249"></script>
   </body>
 </html>
