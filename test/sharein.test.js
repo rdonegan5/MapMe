@@ -40,3 +40,18 @@ test('a video link with no place in it gives nothing', () => {
 test('a video caption that names an address still works', () => {
   assert.deepEqual(parseShared({ text: 'Best tacos 🌮 1234 Main St, Austin, TX https://vm.tiktok.com/ZM9/' }), { text: 'Best tacos 🌮 1234 Main St, Austin, TX' });
 });
+
+test('links pasted into a stop row', async () => {
+  const { placeFromLink, isLink } = await import('../src/sharein.js');
+  assert.ok(isLink('https://maps.app.goo.gl/abc') && isLink(' geo:1,2 ') && !isLink('Union Station, Washington'));
+  assert.deepEqual(placeFromLink('https://www.google.com/maps/place/Union+Station/@38.8973,-77.0063,17z'), { text: 'Union Station', lat: 38.8973, lon: -77.0063 });
+  assert.deepEqual(placeFromLink('https://maps.app.goo.gl/AbC123'), { error: 'short' });
+  assert.deepEqual(placeFromLink('https://example.com/menu'), { error: 'unknown' });
+  // Waze: ll= and the geohash short form
+  assert.deepEqual(placeFromLink('https://www.waze.com/ul?ll=40.7484,-73.9857&navigate=yes&q=Empire%20State%20Building'), { text: 'Empire State Building', lat: 40.7484, lon: -73.9857 });
+  const w = placeFromLink('https://waze.com/ul/hdr5ru7c0');
+  assert.ok(Math.abs(w.lat - 40.75) < 0.05 && Math.abs(w.lon + 73.99) < 0.05, JSON.stringify(w));
+  // Bing
+  assert.deepEqual(placeFromLink('https://www.bing.com/maps?where1=1600%20Pennsylvania%20Ave%2C%20Washington'), { text: '1600 Pennsylvania Ave, Washington' });
+  assert.deepEqual(placeFromLink('https://www.bing.com/maps?cp=47.6~-122.3&lvl=11'), { error: 'unknown' });
+});

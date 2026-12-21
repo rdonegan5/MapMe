@@ -1,13 +1,13 @@
 // UI: stops, options, geocoding, travel times, solving, map, results, sharing.
 /* global maplibregl */
-import { solveRoute } from './solver.js?v=202612210422';
-import { geocode, travelMatrix, routeLine, providerName } from './api.js?v=202612210422';
-import { parseLatLon, googleMapsLinks, formatDuration, formatDistance, pickByProximity, outliers, boundingBox, MODE_SPEED_KMH } from './geo.js?v=202612210422';
-import { buildSchedule, parseClock, formatClock } from './schedule.js?v=202612210422';
-import { encodeState, decodeState } from './share.js?v=202612210422';
-import { makeCache, canonicalOrder } from './cache.js?v=202612210422';
-import { LIBERTY_URL, detailedStyle, simpleStyle } from './mapstyle.js?v=202612210422';
-import { parseShared } from './sharein.js?v=202612210422';
+import { solveRoute } from './solver.js?v=202612210549';
+import { geocode, travelMatrix, routeLine, providerName } from './api.js?v=202612210549';
+import { parseLatLon, googleMapsLinks, formatDuration, formatDistance, pickByProximity, outliers, boundingBox, MODE_SPEED_KMH } from './geo.js?v=202612210549';
+import { buildSchedule, parseClock, formatClock } from './schedule.js?v=202612210549';
+import { encodeState, decodeState } from './share.js?v=202612210549';
+import { makeCache, canonicalOrder } from './cache.js?v=202612210549';
+import { LIBERTY_URL, detailedStyle, simpleStyle } from './mapstyle.js?v=202612210549';
+import { parseShared, placeFromLink, isLink } from './sharein.js?v=202612210549';
 
 const MAX_STOPS = 40; // be gentle with the shared free services
 const TEXT_KEY = 'mapme:last-input';
@@ -373,7 +373,8 @@ function makeRow(text = '') {
     orderChanged();
     next?.focus();
   });
-  input.addEventListener('input', () => {
+  input.addEventListener('input', (e) => {
+    if (e.inputType === 'insertFromPaste') readLinkInRow(input);
     li.classList.toggle('new', !input.value.trim());
     ensureTrailingRow();
     rowsChanged();
@@ -385,6 +386,9 @@ function makeRow(text = '') {
     const next = li.nextElementSibling?.querySelector('input');
     if (next) next.focus();
     else run();
+  });
+  input.addEventListener('change', () => {
+    if (readLinkInRow(input)) rowsChanged();
   });
   input.addEventListener('paste', (e) => {
     const t = e.clipboardData?.getData('text') || '';
@@ -453,13 +457,42 @@ function ensureTrailingRow() {
     if (!rows[i].querySelector('input').value.trim() && !rows[i + 1].querySelector('input').value.trim() && document.activeElement !== rows[i].querySelector('input')) rows[i].remove();
   }
 }
+// ---------- Map links as stops ----------
+const LINK_HELP = {
+  short:
+    "Short links (like maps.app.goo.gl) can't be opened by a website. Open the link in your browser and copy the full address from the address bar (it starts with google.com/maps/…), or paste the place's address.",
+  unknown: "That link isn't a map link MapMe can read. Paste a Google Maps, Apple Maps, Waze, Bing or OpenStreetMap link, or the place's address.",
+};
+/** A pasted map link → the place it points to (its name or address, plus the exact pin when the link has one). */
+function stopFromText(text) {
+  if (!isLink(text)) return { text };
+  const place = placeFromLink(text);
+  if (place.error) return { text, error: place.error };
+  if (place.lat !== undefined) overrides.set(place.text, { lat: place.lat, lon: place.lon, label: place.text, moved: false });
+  return { text: place.text };
+}
+/** Swap a link in a row for the place it names. Returns true when the row changed. */
+function readLinkInRow(input) {
+  const before = input.value.trim();
+  if (!isLink(before)) return false;
+  const stop = stopFromText(before);
+  if (stop.error) {
+    setStatus(LINK_HELP[stop.error], 'warn');
+    return false;
+  }
+  input.value = stop.text;
+  setStatus(`Read the link: ${stop.text}`);
+  return true;
+}
+
 function setRows(list) {
+  list = list.map((t) => stopFromText(t.trim()).text);
   els.rows.replaceChildren(...list.map((t) => makeRow(t)));
   ensureTrailingRow();
   rowsChanged();
 }
 function insertLines(lines, atRow) {
-  const clean = lines.map((l) => l.trim()).filter(Boolean);
+  const clean = lines.map((l) => stopFromText(l.trim()).text).filter(Boolean);
   if (!clean.length) return;
   const input = atRow?.querySelector('input');
   if (input && !input.value.trim()) {
@@ -582,6 +615,7 @@ async function getLine(points, key) {
 // ---------- Main flow ----------
 async function run() {
   clearTimeout(rerunTimer);
+  if (rowInputs().map(readLinkInRow).some(Boolean)) rowsChanged(); // links not read yet (typed, or restored)
   const list = texts();
   if (list.length < 2) return setStatus('Add at least two destinations.', 'error');
   if (list.length > MAX_STOPS) return setStatus(`Please keep it to ${MAX_STOPS} destinations or fewer.`, 'error');
@@ -598,6 +632,10 @@ async function run() {
       if (ov) {
         entries.push({ text, cands: [ov], source: ov.moved ? 'moved' : 'link' });
         continue;
+      }
+      if (isLink(text)) {
+        const stop = stopFromText(text);
+        if (stop.error) return setStatus(`${text.length > 60 ? `${text.slice(0, 57)}…` : text}: ${LINK_HELP[stop.error]}`, 'error');
       }
       const ll = parseLatLon(text);
       if (ll) {

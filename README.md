@@ -11,6 +11,7 @@ Licensed under the GNU GPL v3 or later (see `LICENSE`).
 ## Features
 
 - Full-screen map with a floating card (computer) or a bottom sheet you can drag (phone).
+- Paste a map link as a destination (Google Maps, Apple Maps, Waze, Bing, OpenStreetMap or `geo:`): MapMe uses the place's name and exact pin. Short links like maps.app.goo.gl can't be read by a website; open them and copy the full link instead.
 - One row per destination: drag the handle (or use arrow keys) to reorder, paste several lines into a row, or use "Paste a list". Rows show their route number after solving.
 - Simple map by default: OpenFreeMap "liberty" vector tiles repainted with a dim, easy-on-the-eyes stone palette (and a dark palette in dark mode), or the detailed map with one tap. Switching crossfades and keeps the route. Smooth zooming (MapLibre GL).
 - Pins that land on top of each other fan out, so no stop looks skipped. On phones the sheet slides all the way down to show the map.

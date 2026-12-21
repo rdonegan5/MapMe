@@ -60,7 +60,26 @@ export function parsePlaceUrl(raw) {
   const isGoogle = /(^|\.)google\.[a-z.]+$/.test(host) || host === 'maps.google.com';
   const isApple = host === 'maps.apple.com';
   const isOsm = host === 'openstreetmap.org' || host.endsWith('.openstreetmap.org');
-  if (!isGoogle && !isApple && !isOsm) return out;
+  const isWaze = host === 'waze.com' || host.endsWith('.waze.com');
+  const isBing = host === 'bing.com' && /^\/maps/.test(path);
+  if (!isGoogle && !isApple && !isOsm && !isWaze && !isBing) return out;
+
+  if (isWaze) {
+    // waze.com/ul?ll=lat,lon&q=…  or the short form waze.com/ul/h<geohash>
+    const hash = /\/ul\/h([0-9b-hjkmnp-z]{5,12})\b/.exec(path);
+    const ll = latLonFrom(p.get('ll')) || (hash ? geohashCentre(hash[1]) : null);
+    if (ll) Object.assign(out, ll);
+    if (p.get('q')) out.name = safeClean(p.get('q'));
+    return out;
+  }
+  if (isBing) {
+    // bing.com/maps?where1=…  or  sp=point.lat_lon_Name  (cp= alone is only where the view was)
+    const sp = /point\.(-?\d+\.\d+)_(-?\d+\.\d+)(?:_([^~]+))?/.exec(p.get('sp') || '');
+    if (sp && validLatLon(Number(sp[1]), Number(sp[2]))) Object.assign(out, { lat: Number(sp[1]), lon: Number(sp[2]) });
+    const name = p.get('where1') || p.get('q') || (sp && sp[3]);
+    if (name) out.name = safeClean(name);
+    return out;
+  }
 
   // Coordinates
   const at = /@(-?\d+\.\d+),(-?\d+\.\d+)/.exec(path);
@@ -91,6 +110,42 @@ export function parsePlaceUrl(raw) {
   }
   if (isApple && p.get('name') && p.get('address')) out.name = `${safeClean(p.get('address'))}`;
   return out;
+}
+
+/** Centre of a geohash cell (Waze short links use one). */
+function geohashCentre(hash) {
+  const B32 = '0123456789bcdefghjkmnpqrstuvwxyz';
+  const lat = [-90, 90];
+  const lon = [-180, 180];
+  let even = true;
+  for (const ch of hash) {
+    const v = B32.indexOf(ch);
+    if (v < 0) return null;
+    for (let bit = 4; bit >= 0; bit--) {
+      const range = even ? lon : lat;
+      const mid = (range[0] + range[1]) / 2;
+      if ((v >> bit) & 1) range[0] = mid;
+      else range[1] = mid;
+      even = !even;
+    }
+  }
+  return { lat: +((lat[0] + lat[1]) / 2).toFixed(6), lon: +((lon[0] + lon[1]) / 2).toFixed(6) };
+}
+
+// Short links only say where to go after a redirect, which a web page isn't allowed to follow.
+const SHORT_LINK = /^https?:\/\/(maps\.app\.goo\.gl|goo\.gl\/maps|g\.co\/|maps\.apple\/|bit\.ly|tinyurl\.com)/i;
+/** A row that holds just a link (http(s) or geo:). */
+export const isLink = (s) => /^\s*(https?:\/\/|geo:)\S+\s*$/i.test(s || '');
+
+/**
+ * A map link typed or pasted into a stop row → the place: { text, lat?, lon? }.
+ * Otherwise { error: 'short' } for short links a web page can't open, or { error: 'unknown' }.
+ */
+export function placeFromLink(link) {
+  const url = String(link).trim();
+  const found = parseShared({ url });
+  if (found) return found;
+  return { error: SHORT_LINK.test(url) ? 'short' : 'unknown' };
 }
 
 /** An address-looking line: a house number and a comma, or a few commas ("Paris, Île-de-France, France"). */
