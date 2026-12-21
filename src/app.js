@@ -1,14 +1,14 @@
 // UI: stops, options, geocoding, travel times, solving, map, results, sharing.
 /* global maplibregl */
-import { solveRoute } from './solver.js?v=202612210825';
-import { geocode, travelMatrix, routeLine, providerName, searchPlaces, tiktokCaption } from './api.js?v=202612210825';
-import { parseLatLon, googleMapsLinks, formatDuration, formatDistance, pickByProximity, outliers, boundingBox, MODE_SPEED_KMH } from './geo.js?v=202612210825';
-import { buildSchedule, parseClock, formatClock } from './schedule.js?v=202612210825';
-import { encodeState, decodeState } from './share.js?v=202612210825';
-import { makeCache, canonicalOrder } from './cache.js?v=202612210825';
-import { LIBERTY_URL, detailedStyle, simpleStyle } from './mapstyle.js?v=202612210825';
-import { parseShared, placeFromLink, isLink, placeFromCaption, socialSource } from './sharein.js?v=202612210825';
-import { emptyStars, toggleStar, swipe, roles, solveOptions, shapeName, fromShape, keepExisting, rename } from './stars.js?v=202612210825';
+import { solveRoute } from './solver.js?v=202612210855';
+import { geocode, travelMatrix, routeLine, providerName, searchPlaces, tiktokCaption } from './api.js?v=202612210855';
+import { parseLatLon, googleMapsLinks, formatDuration, formatDistance, pickByProximity, outliers, boundingBox, MODE_SPEED_KMH } from './geo.js?v=202612210855';
+import { buildSchedule, parseClock, formatClock } from './schedule.js?v=202612210855';
+import { encodeState, decodeState } from './share.js?v=202612210855';
+import { makeCache, canonicalOrder } from './cache.js?v=202612210855';
+import { LIBERTY_URL, detailedStyle, simpleStyle } from './mapstyle.js?v=202612210855';
+import { parseShared, placeFromLink, isLink, placeFromCaption, socialSource } from './sharein.js?v=202612210855';
+import { emptyStars, toggleStar, swipe, roles, solveOptions, shapeName, fromShape, keepExisting, rename } from './stars.js?v=202612210855';
 
 const MAX_STOPS = 40; // be gentle with the shared free services
 const TEXT_KEY = 'mapme:last-input';
@@ -19,7 +19,7 @@ const GMAPS_MODE = { car: 'driving', bike: 'bicycling', foot: 'walking' };
 
 const $ = (id) => document.getElementById(id);
 const els = Object.fromEntries(
-  ['panel', 'grip', 'rows', 'pastetoggle', 'clearall', 'pastebox', 'pastearea', 'pasteadd', 'pastecancel', 'tripopts', 'optsummary', 'depart', 'dwell', 'go', 'example', 'search', 'suggestions', 'rowhint', 'pasteclip', 'uselocation', 'status', 'result', 'totaltime', 'totalsub', 'list', 'actions', 'units', 'orskey', 'clearcache'].map((id) => [id, $(id)]),
+  ['panel', 'grip', 'rows', 'pastetoggle', 'clearall', 'pastebox', 'pastearea', 'pasteadd', 'pastecancel', 'tripopts', 'optsummary', 'depart', 'dwell', 'go', 'example', 'triptype', 'search', 'suggestions', 'rowhint', 'pasteclip', 'uselocation', 'status', 'result', 'totaltime', 'totalsub', 'list', 'actions', 'units', 'orskey', 'clearcache'].map((id) => [id, $(id)]),
 );
 const modeButtons = [...document.querySelectorAll('.modes button')];
 const phoneQuery = matchMedia('(max-width: 760px)');
@@ -587,12 +587,35 @@ function updateRoles() {
     li.querySelector('.role').textContent = ROLE_WORD[role] || '';
     li.setAttribute('aria-label', `${li.dataset.text}${role ? `, ${ROLE_WORD[role]}` : ''}. Tap to ${starState.stars.includes(li.dataset.text) ? 'unstar' : 'star'}, hold to edit.`);
   }
+  els.triptype.textContent = tripTypeText();
+  els.triptype.dataset.kind = shapeName(starState);
   els.rowhint.hidden = !stopRows().length;
   els.rowhint.textContent = !starState.stars.length
     ? 'Tap a stop to make it the start. Hold to edit, drag to reorder.'
     : starState.stars.length === 1
-      ? 'Tap another stop to make it the end, or swipe the start for a round trip.'
+      ? starState.loop
+        ? 'Swipe the start again for a one-way trip, or tap another stop to make it the end.'
+        : 'Tap another stop to make it the end, or swipe the start for a round trip.'
       : 'Swipe the start or end to swap them. Tap a star to remove it.';
+}
+/** One line under the title saying what kind of trip this is, in plain words. */
+const shortName = (t) => (t === MY_LOC ? 'your location' : t.split(',')[0].trim());
+function tripTypeText() {
+  const n = stopRows().length;
+  if (!n) return 'Add the places you want to visit, and MapMe finds the quickest order.';
+  const [a, b] = starState.stars;
+  const others = n - starState.stars.length;
+  const visit = others > 0 ? `visiting ${others} stop${others === 1 ? '' : 's'}` : '';
+  switch (shapeName(starState)) {
+    case 'loop':
+      return `Round trip: from ${shortName(a)}${visit ? `, ${visit},` : ''} and back again.`;
+    case 'start':
+      return `One-way trip from ${shortName(a)}${visit ? `, ${visit}` : ''}; it ends wherever is quickest.`;
+    case 'startEnd':
+      return `One-way trip from ${shortName(a)} to ${shortName(b)}${visit ? `, ${visit} on the way` : ''}.`;
+    default:
+      return `Any order: MapMe picks the best start and end for your ${n} stop${n === 1 ? '' : 's'}.`;
+  }
 }
 function rowsChanged() {
   starState = keepExisting(starState, texts());
@@ -666,7 +689,7 @@ els.search.addEventListener('keydown', (e) => {
   else if (e.key === 'ArrowUp' && suggestions.length) highlight(activeSuggestion <= 0 ? suggestions.length - 1 : activeSuggestion - 1);
   else if (e.key === 'Escape') showSuggestions([]);
   else if (e.key === 'Enter') {
-    if (e.ctrlKey || e.metaKey) return run();
+    if (e.ctrlKey || e.metaKey) return run({ reveal: true });
     const q = els.search.value.trim();
     if (activeSuggestion >= 0) pickSuggestion(activeSuggestion);
     else if (q) {
@@ -674,7 +697,7 @@ els.search.addEventListener('keydown', (e) => {
       addStops([q]);
       els.search.value = '';
       showSuggestions([]);
-    } else if (texts().length >= 2) run();
+    } else if (texts().length >= 2) run({ reveal: true });
   } else return;
   e.preventDefault();
 });
@@ -759,7 +782,11 @@ async function getLine(points, key) {
 }
 
 // ---------- Main flow ----------
-async function run() {
+/**
+ * Solve and show the trip. reveal: the user asked for it (Map It!, Enter, an example or a shared link),
+ * so bring the results into view. Re-runs after changing options, stars or order stay where you are.
+ */
+async function run({ reveal = false } = {}) {
   clearTimeout(rerunTimer);
   const list = texts();
   if (list.length < 2) return setStatus('Add at least two destinations.', 'error');
@@ -831,12 +858,14 @@ async function run() {
     const opts = solveOptions(starState, list);
     const { order } = solveRoute(matrix.durations, opts);
     current = { stops, matrix, order, roundTrip: !!opts.roundTrip, mode, line: null };
-    if (phoneQuery.matches && els.panel.dataset.sheet === 'full') setSheet('half');
+    if (reveal && phoneQuery.matches && els.panel.dataset.sheet === 'full') setSheet('half');
     renderResult();
-    drawMap(true);
+    drawMap(reveal || viewIsAuto); // don't yank the map away if the user has moved it
     updateHash();
-    const scroller = els.panel.querySelector('.scroll');
-    scroller.scrollTo({ top: els.result.offsetTop - scroller.offsetTop - 8, behavior: 'smooth' });
+    if (reveal) {
+      const scroller = els.panel.querySelector('.scroll');
+      scroller.scrollTo({ top: els.result.offsetTop - scroller.offsetTop - 8, behavior: 'smooth' });
+    }
 
     // 4. Road geometry for the map (cached).
     if (matrix.source === 'road') {
@@ -1074,10 +1103,10 @@ async function copyText(button, text, label, done) {
 }
 
 // ---------- Events ----------
-els.go.addEventListener('click', run);
+els.go.addEventListener('click', () => run({ reveal: true }));
 els.example.addEventListener('click', () => {
   setRows(EXAMPLE);
-  run();
+  run({ reveal: true });
 });
 els.pastetoggle.addEventListener('click', () => {
   els.pastebox.hidden = !els.pastebox.hidden;
@@ -1319,6 +1348,6 @@ addEventListener('appinstalled', () => (installBtn.hidden = true));
   }
   if (sharedTrip) {
     if (map && !map.isStyleLoaded()) await new Promise((r) => map.once('load', r));
-    run();
+    run({ reveal: true });
   }
 })();

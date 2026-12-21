@@ -218,6 +218,12 @@ button:focus-visible, a:focus-visible, summary:focus-visible, #grip:focus-visibl
 .stop.swiped .role { animation: pop 0.3s ease; }
 @keyframes pop { 50% { transform: scale(1.18); } }
 #rowhint { margin-top: -4px; padding: 0 4px; }
+/* What kind of trip this is, right under the title, with the colour of its role. */
+.trip-type { margin: -8px 0 0; padding-left: 14px; position: relative; font-size: 14px; color: var(--ink); }
+.trip-type::before { content: ""; position: absolute; left: 0; top: 0.5em; width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+.trip-type[data-kind="start"]::before { background: var(--start); }
+.trip-type[data-kind="startEnd"]::before { background: linear-gradient(90deg, var(--start) 50%, var(--end) 50%); }
+.trip-type[data-kind="loop"]::before { background: var(--loop); }
 
 /* Search with suggestions */
 .search { position: relative; display: flex; align-items: center; }
