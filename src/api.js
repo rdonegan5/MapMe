@@ -7,7 +7,7 @@
 // Optional: a visitor's own OpenRouteService key (stored only in their browser)
 //   replaces the free routing servers for all three modes.
 
-import { haversine, straightLineEstimate, straightLineMatrix, MODE_SPEED_KMH } from './geo.js?v=202612210249';
+import { haversine, straightLineEstimate, straightLineMatrix, MODE_SPEED_KMH } from './geo.js?v=202612210422';
 
 const NOMINATIM = 'https://nominatim.openstreetmap.org/search';
 const OSRM_BASE = {

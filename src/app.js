@@ -1,12 +1,13 @@
 // UI: stops, options, geocoding, travel times, solving, map, results, sharing.
 /* global maplibregl */
-import { solveRoute } from './solver.js?v=202612210249';
-import { geocode, travelMatrix, routeLine, providerName } from './api.js?v=202612210249';
-import { parseLatLon, googleMapsLinks, formatDuration, formatDistance, pickByProximity, outliers, boundingBox, MODE_SPEED_KMH } from './geo.js?v=202612210249';
-import { buildSchedule, parseClock, formatClock } from './schedule.js?v=202612210249';
-import { encodeState, decodeState } from './share.js?v=202612210249';
-import { makeCache, canonicalOrder } from './cache.js?v=202612210249';
-import { LIBERTY_URL, detailedStyle, simpleStyle } from './mapstyle.js?v=202612210249';
+import { solveRoute } from './solver.js?v=202612210422';
+import { geocode, travelMatrix, routeLine, providerName } from './api.js?v=202612210422';
+import { parseLatLon, googleMapsLinks, formatDuration, formatDistance, pickByProximity, outliers, boundingBox, MODE_SPEED_KMH } from './geo.js?v=202612210422';
+import { buildSchedule, parseClock, formatClock } from './schedule.js?v=202612210422';
+import { encodeState, decodeState } from './share.js?v=202612210422';
+import { makeCache, canonicalOrder } from './cache.js?v=202612210422';
+import { LIBERTY_URL, detailedStyle, simpleStyle } from './mapstyle.js?v=202612210422';
+import { parseShared } from './sharein.js?v=202612210422';
 
 const MAX_STOPS = 40; // be gentle with the shared free services
 const TEXT_KEY = 'mapme:last-input';
@@ -182,6 +183,10 @@ async function initMap() {
   map.keyboard.disableRotation?.();
   map.addControl(styleToggle, 'top-right');
   placeControls();
+  map.on('zoom', spreadMarkers);
+  map.on('movestart', (e) => {
+    if (e.originalEvent) viewIsAuto = false;
+  });
   map.on('style.load', () => {
     addRouteLayers();
     if (current) drawLine();
@@ -189,20 +194,92 @@ async function initMap() {
   });
 }
 
+let styleSwap = 0;
+/**
+ * Switch Simple/Detailed (or light/dark) without the route blinking: the route source and layers are
+ * carried into the new style, and a snapshot of the old map fades out over the new one.
+ */
 async function setMapStyle(style) {
   mapStyle = style;
   styleToggle.sync?.();
   savePrefs();
-  if (map) map.setStyle(await styleFor(style));
+  if (!map) return;
+  const swap = ++styleSwap;
+  Object.assign(routeLook, { edge: cssVar('--route-edge', routeLook.edge), line: cssVar('--accent', routeLook.line) }); // light/dark may have changed
+  const next = await styleFor(style);
+  if (swap !== styleSwap) return;
+  const fadeOut = await snapshotMap(); // grab the old picture first, then swap underneath it
+  if (swap !== styleSwap) return fadeOut?.();
+  map.setStyle(next, {
+    transformStyle: (_prev, nextStyle) => {
+      const layers = [...nextStyle.layers];
+      const at = layers.findIndex((l) => l.type === 'symbol');
+      layers.splice(at < 0 ? layers.length : at, 0, ...routeLayerSpecs());
+      return { ...nextStyle, sources: { ...nextStyle.sources, route: { type: 'geojson', data: routeData } }, layers };
+    },
+  });
+  const done = () => fadeOut?.();
+  map.once('idle', done);
+  setTimeout(done, 2500); // slow tiles: don't keep the old picture up forever
 }
 
+/** Copy the current map picture into a canvas laid over the map; resolves to a fade-out function. */
+function snapshotMap() {
+  return new Promise((resolve) => {
+    const gl = map.getCanvas();
+    let settled = false;
+    const take = () => {
+      if (settled) return;
+      settled = true;
+      let shot;
+      try {
+        shot = el('canvas', { className: 'map-fade', width: gl.width, height: gl.height });
+        shot.style.width = gl.style.width;
+        shot.style.height = gl.style.height;
+        shot.getContext('2d').drawImage(gl, 0, 0); // the GL buffer is only readable during its own frame
+        gl.after(shot); // above the map, below the pins
+      } catch {
+        return resolve(null);
+      }
+      let gone = false;
+      const fadeOut = () => {
+        if (gone) return;
+        gone = true;
+        map.off('movestart', fadeOut);
+        requestAnimationFrame(() => (shot.style.opacity = '0'));
+        setTimeout(() => shot.remove(), 600);
+      };
+      map.on('movestart', fadeOut); // panning would make the old picture drift: drop it right away
+      resolve(fadeOut);
+    };
+    map.once('render', take);
+    map.triggerRepaint();
+    setTimeout(() => (settled ? null : (map.off('render', take), (settled = true), resolve(null))), 300);
+  });
+}
+
+// The route lives in its own source, drawn under the labels so names stay readable on top of it.
+const EMPTY = { type: 'FeatureCollection', features: [] };
+let routeData = EMPTY;
+const routeLook = { edge: '#0f7a52', line: '#34d399', dashed: false };
+function routeLayerSpecs() {
+  const layout = { 'line-join': 'round', 'line-cap': 'round' };
+  const line = { 'line-width': 6, 'line-color': routeLook.line };
+  if (routeLook.dashed) line['line-dasharray'] = [1.5, 1.5];
+  return [
+    { id: 'route-casing', type: 'line', source: 'route', layout, paint: { 'line-width': 9, 'line-color': routeLook.edge } },
+    { id: 'route-line', type: 'line', source: 'route', layout, paint: line },
+  ];
+}
 function addRouteLayers() {
   if (!map || map.getSource('route')) return;
-  map.addSource('route', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
-  // Under the labels, so street and place names stay readable on top of the route.
+  map.addSource('route', { type: 'geojson', data: routeData });
   const firstLabel = map.getStyle().layers.find((l) => l.type === 'symbol')?.id;
-  map.addLayer({ id: 'route-casing', type: 'line', source: 'route', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-width': 9 } }, firstLabel);
-  map.addLayer({ id: 'route-line', type: 'line', source: 'route', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-width': 6 } }, firstLabel);
+  for (const spec of routeLayerSpecs()) map.addLayer(spec, firstLabel);
+}
+function setRouteData(data) {
+  routeData = data;
+  map?.getSource('route')?.setData(data);
 }
 
 /** Room the panel takes up, so routes aren't hidden under it. */
@@ -212,14 +289,20 @@ function fitPadding() {
 }
 
 // ---------- Bottom sheet (phones) ----------
+// mini: slid all the way down, only the grip and the "Destinations" row (with the trip total) show.
 const SHEET = {
-  peek: () => 150,
+  mini: () => 26 + (document.querySelector('.brand')?.offsetHeight || 28) + 18,
   half: () => Math.round(innerHeight * 0.5),
   full: () => innerHeight - 56,
 };
+const NEXT_SHEET = { mini: 'half', half: 'full', full: 'mini' };
+let refitTimer = 0;
 function setSheet(state) {
   els.panel.dataset.sheet = state;
   els.panel.style.setProperty('--sheet-h', `${SHEET[state]()}px`);
+  // Re-frame the route in the space the sheet leaves free (after its slide), unless the user has moved the map.
+  clearTimeout(refitTimer);
+  if (current && viewIsAuto) refitTimer = setTimeout(() => fitRoute(500), 260);
 }
 function initSheet() {
   let startY = 0;
@@ -237,13 +320,13 @@ function initSheet() {
     if (!els.panel.classList.contains('dragging')) return;
     const dy = startY - e.clientY;
     if (Math.abs(dy) > 4) moved = true;
-    els.panel.style.setProperty('--sheet-h', `${Math.min(SHEET.full(), Math.max(SHEET.peek(), startH + dy))}px`);
+    els.panel.style.setProperty('--sheet-h', `${Math.min(SHEET.full(), Math.max(SHEET.mini(), startH + dy))}px`);
   };
   const up = () => {
     if (!els.panel.classList.contains('dragging')) return;
     els.panel.classList.remove('dragging');
     const h = els.panel.offsetHeight;
-    if (!moved) return setSheet({ peek: 'half', half: 'full', full: 'peek' }[els.panel.dataset.sheet] || 'half');
+    if (!moved) return setSheet(NEXT_SHEET[els.panel.dataset.sheet] || 'half');
     setSheet(Object.keys(SHEET).reduce((a, b) => (Math.abs(SHEET[b]() - h) < Math.abs(SHEET[a]() - h) ? b : a)));
   };
   for (const handle of [els.grip, document.querySelector('.brand')]) {
@@ -255,7 +338,7 @@ function initSheet() {
   els.grip.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' || e.key === ' ') {
       e.preventDefault();
-      setSheet({ peek: 'half', half: 'full', full: 'peek' }[els.panel.dataset.sheet] || 'half');
+      setSheet(NEXT_SHEET[els.panel.dataset.sheet] || 'half');
     }
   });
   addEventListener('resize', () => phoneQuery.matches && setSheet(els.panel.dataset.sheet || 'half'));
@@ -598,14 +681,16 @@ async function run() {
 
 // ---------- Drawing ----------
 function drawLine() {
-  if (!map || !current || !map.getSource('route')) return;
+  if (!current) return;
   const { stops, order, roundTrip, line } = current;
   const seq = order.map((i) => stops[i]);
   const coords = line ? line.map(([lat, lon]) => [lon, lat]) : [...seq, ...(roundTrip ? [seq[0]] : [])].map((s) => [s.lon, s.lat]);
-  map.getSource('route').setData({ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: coords } });
+  setRouteData({ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: coords } });
   // Mint line with a dark-green edge, so it reads on parks and pale streets alike.
-  map.setPaintProperty('route-casing', 'line-color', cssVar('--route-edge', '#0f7a52'));
-  map.setPaintProperty('route-line', 'line-color', cssVar('--accent', '#34d399'));
+  Object.assign(routeLook, { edge: cssVar('--route-edge', '#0f7a52'), line: cssVar('--accent', '#34d399'), dashed: !line });
+  if (!map?.getLayer('route-line')) return;
+  map.setPaintProperty('route-casing', 'line-color', routeLook.edge);
+  map.setPaintProperty('route-line', 'line-color', routeLook.line);
   map.setPaintProperty('route-line', 'line-dasharray', line ? null : [1.5, 1.5]);
 }
 
@@ -614,7 +699,6 @@ function drawMap(fit) {
   markers.length = 0;
   if (!map) return;
   const { stops, order, roundTrip } = current;
-  const bounds = new maplibregl.LngLatBounds();
   order.forEach((idx, k) => {
     const s = stops[idx];
     const cls = k === 0 ? 'first' : k === order.length - 1 && !roundTrip ? 'last' : '';
@@ -629,10 +713,61 @@ function drawMap(fit) {
       run();
     });
     markers[idx] = marker;
-    bounds.extend([s.lon, s.lat]);
   });
   drawLine();
-  if (fit) map.fitBounds(bounds, { padding: fitPadding(), maxZoom: 15, duration: 900 });
+  spreadMarkers();
+  if (fit) fitRoute(900);
+}
+
+/** Frame all the stops in the part of the map the panel doesn't cover. */
+let viewIsAuto = true; // false once the user pans or zooms the map themselves
+function fitRoute(duration = 600) {
+  if (!map || !current) return;
+  const bounds = new maplibregl.LngLatBounds();
+  current.stops.forEach((s) => bounds.extend([s.lon, s.lat]));
+  viewIsAuto = true;
+  map.fitBounds(bounds, { padding: fitPadding(), maxZoom: 15, duration });
+}
+
+/**
+ * Pins that land on (or almost on) each other are fanned out in a small ring, so a stop never looks
+ * skipped. Worked out in screen pixels, so it is redone as you zoom.
+ */
+const PIN_GAP = 26; // px: pins closer than this overlap visibly (they are 30px wide)
+function spreadMarkers() {
+  if (!map || !current) return;
+  const items = current.order.map((idx) => markers[idx]).filter(Boolean).map((m) => ({ m, p: map.project(m.getLngLat()), group: -1 }));
+  let groups = 0;
+  for (const a of items) {
+    if (a.group >= 0) continue;
+    a.group = groups;
+    const queue = [a];
+    while (queue.length) {
+      const c = queue.pop();
+      for (const b of items) {
+        if (b.group < 0 && Math.hypot(b.p.x - c.p.x, b.p.y - c.p.y) < PIN_GAP) {
+          b.group = groups;
+          queue.push(b);
+        }
+      }
+    }
+    groups++;
+  }
+  for (let g = 0; g < groups; g++) {
+    const members = items.filter((x) => x.group === g); // in route order, so numbers read left to right
+    const n = members.length;
+    if (n === 1) {
+      members[0].m.setOffset([0, 0]);
+      continue;
+    }
+    const cx = members.reduce((t, x) => t + x.p.x, 0) / n;
+    const cy = members.reduce((t, x) => t + x.p.y, 0) / n;
+    const r = n === 2 ? 15 : Math.max(17, 16 / Math.sin(Math.PI / n));
+    members.forEach((x, k) => {
+      const angle = Math.PI + (2 * Math.PI * k) / n; // first one on the left
+      x.m.setOffset([Math.round(cx + r * Math.cos(angle) - x.p.x), Math.round(cy + r * Math.sin(angle) - x.p.y)]);
+    });
+  }
 }
 
 function renderResult() {
@@ -643,6 +778,7 @@ function renderResult() {
   const est = matrix.source === 'straight' ? ' (estimate)' : '';
 
   els.totaltime.textContent = formatDuration(sched.total) + est;
+  setBrandSum(`${formatDuration(sched.total)}${est ? '*' : ''} · ${order.length} stops`);
   const sub = [`${formatDistance(sched.distance, units)} ${MODE_WORD[current.mode]}`];
   if (sched.dwell) sub.push(`incl. ${formatDuration(sched.dwell)} at stops`);
   if (dep !== null) sub.push(`${roundTrip ? 'back' : 'done'} by ${clock(dep, sched.total)}`);
@@ -737,6 +873,11 @@ function renderResult() {
   els.result.hidden = false;
 }
 
+/** Trip total next to the "Destinations" title: still visible when the phone sheet is slid down. */
+function setBrandSum(text) {
+  $('brandsum').textContent = text;
+}
+
 async function copyText(button, text, label, done) {
   try {
     await navigator.clipboard.writeText(text);
@@ -772,7 +913,8 @@ els.clearall.addEventListener('click', () => {
   setRows([]);
   markers.forEach((m) => m?.remove());
   markers.length = 0;
-  map?.getSource('route')?.setData({ type: 'FeatureCollection', features: [] });
+  setRouteData(EMPTY);
+  setBrandSum('');
   els.result.hidden = true;
   setStatus('');
   history.replaceState(null, '', location.pathname);
@@ -827,9 +969,9 @@ function showSettings(open) {
   settingsBox.hidden = !open;
   settingsBtn.setAttribute('aria-expanded', String(open));
   if (open) {
-    if (phoneQuery.matches && els.panel.dataset.sheet === 'peek') setSheet('half');
-    els.panel.querySelector('.scroll').scrollTo({ top: 0, behavior: 'smooth' });
-    els.units.focus();
+    if (phoneQuery.matches && els.panel.dataset.sheet === 'mini') setSheet('half');
+    settingsBox.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    els.units.focus({ preventScroll: true });
   }
 }
 settingsBtn.addEventListener('click', () => showSettings(settingsBox.hidden));
@@ -856,6 +998,44 @@ phoneQuery.addEventListener('change', () => {
   else els.panel.style.removeProperty('--sheet-h');
 });
 
+// ---------- Shared from other apps (installed web app on Android: see manifest.webmanifest) ----------
+/** A place shared into MapMe arrives as ?title=&text=&url=. Add it as a stop, then tidy the address bar. */
+function receiveShare() {
+  const q = new URLSearchParams(location.search);
+  if (!['title', 'text', 'url'].some((k) => q.has(k))) return null;
+  history.replaceState(null, '', location.pathname + location.hash);
+  const place = parseShared({ title: q.get('title') || '', text: q.get('text') || '', url: q.get('url') || '' });
+  if (phoneQuery.matches) setSheet('half');
+  if (!place) {
+    return { kind: 'warn', message: "That share didn't include a place we can read. Copy the place's address and paste it into a stop instead." };
+  }
+  if (place.lat !== undefined) overrides.set(place.text, { lat: place.lat, lon: place.lon, label: place.text, moved: false });
+  const list = texts();
+  if (!list.includes(place.text)) setRows([...list, place.text]);
+  const n = texts().length;
+  return { kind: '', message: `Added "${place.text}".${n >= 2 ? ' Tap Map It! when your stops are ready.' : ' Add another stop, then tap Map It!'}` };
+}
+
+// Installable app: a service worker (offline start page) and an "Install app" button where browsers offer one.
+if ('serviceWorker' in navigator && location.protocol === 'https:') {
+  navigator.serviceWorker.register('sw.js').catch((err) => console.warn('Service worker not registered', err));
+}
+let installPrompt = null;
+const installBtn = $('installbtn');
+addEventListener('beforeinstallprompt', (e) => {
+  e.preventDefault();
+  installPrompt = e;
+  installBtn.hidden = false;
+});
+installBtn.addEventListener('click', async () => {
+  if (!installPrompt) return;
+  installPrompt.prompt();
+  await installPrompt.userChoice.catch(() => null);
+  installPrompt = null;
+  installBtn.hidden = true;
+});
+addEventListener('appinstalled', () => (installBtn.hidden = true));
+
 // ---------- Start-up ----------
 (async function init() {
   let saved = '';
@@ -881,8 +1061,10 @@ phoneQuery.addEventListener('change', () => {
     setRows(saved ? saved.split('\n') : []);
     if (phoneQuery.matches) setSheet('full');
   }
+  const received = receiveShare();
   updateOptSummary();
   await initMap();
+  if (received) setStatus(received.message, received.kind);
   if (shared && shared.stops.length) {
     if (map && !map.isStyleLoaded()) await new Promise((r) => map.once('load', r));
     run();

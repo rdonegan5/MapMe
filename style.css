@@ -1,26 +1,29 @@
 :root {
-  /* Fresh mint accent on soft sage. */
-  --accent: #34d399;        /* route line, pins, highlights */
+  /* Neutral surfaces; fresh mint only for actions and the route. */
+  --accent: #34d399;        /* route line, highlights */
   --accent-strong: #34d399; /* button fill */
   --accent-hover: #2bc48b;
   --accent-ink: #053d2a;    /* text on mint (dark green, readable) */
   --accent-text: #0f7a52;   /* links and green text on light surfaces */
   --accent-soft: #d9f6e9;
   --route-edge: #0f7a52;
-  --bg: #e3ebe2;            /* sage behind everything */
-  --panel: #f7faf5;         /* pale sage panel */
-  --ink: #1f2d26;
-  --muted: #5f6f66;
-  --line: #dde7db;
-  --field: #edf3eb;
-  --field-line: #d2ddd0;
+  --bg: #d9d5cd;            /* dim warm stone, close to the map ground */
+  --panel: #e7e3db;         /* soft stone panel: no bright white anywhere */
+  --ink: #24272b;
+  --muted: #5d6066;
+  --line: #d3cec5;
+  --field: #dcd8cf;
+  --field-line: #c7c1b6;
   --error-bg: #fdecea;
   --error-ink: #8f2a20;
   --warn-bg: #fff4d6;
   --warn-ink: #6e4f05;
-  --start: #0f9f6e;
-  --end: #f07858;
-  --shadow: 0 10px 34px rgba(30, 60, 40, 0.16), 0 2px 6px rgba(30, 60, 40, 0.08);
+  --pin: #ece8e0;           /* stops in between: pale stone pins, dark numbers */
+  --pin-ink: #24272b;
+  --start: #2b3640;         /* start: dark slate */
+  --start-ink: #ece8e0;
+  --end: #f07858;           /* end: coral */
+  --shadow: 0 10px 34px rgba(20, 24, 30, 0.14), 0 2px 6px rgba(20, 24, 30, 0.07);
   --radius: 22px;
   color-scheme: light;
 }
@@ -33,18 +36,21 @@
     --accent-text: #6ee7b2;
     --accent-soft: #173a2b;
     --route-edge: #0b4d34;
-    --bg: #141a17;
-    --panel: #1a221e;
-    --ink: #e5efe9;
-    --muted: #97a69d;
-    --line: #2a3530;
-    --field: #212b26;
-    --field-line: #33403a;
+    --bg: #1b1d21;
+    --panel: #1f2226;
+    --ink: #e8eaed;
+    --muted: #9aa1a9;
+    --line: #2e3238;
+    --field: #282b30;
+    --field-line: #3a3f46;
     --error-bg: #3c1f1c;
     --error-ink: #ffb8ad;
     --warn-bg: #3a3119;
     --warn-ink: #ffda8f;
-    --start: #34d399;
+    --pin: #2b2f35;
+    --pin-ink: #f1f3f5;
+    --start: #e8eaed;
+    --start-ink: #1f2328;
     --end: #f28b70;
     --shadow: 0 10px 34px rgba(0, 0, 0, 0.45);
     color-scheme: dark;
@@ -89,7 +95,7 @@ a { color: var(--accent-text); }
   display: flex;
   flex-direction: column;
   gap: 14px;
-  /* Slim, rounded sage scrollbar that sits inside the card's rounded corners. */
+  /* Slim, rounded scrollbar that sits inside the card's rounded corners. */
   scrollbar-width: thin;
   scrollbar-color: var(--field-line) transparent;
   margin: 6px 4px 6px 0;
@@ -102,23 +108,25 @@ a { color: var(--accent-text); }
   border-radius: 999px;
   border: 3px solid var(--panel);
 }
-#panel .scroll::-webkit-scrollbar-thumb:hover { background: color-mix(in srgb, var(--accent) 55%, var(--field-line)); }
+#panel .scroll::-webkit-scrollbar-thumb:hover { background: var(--muted); }
 #grip { display: none; }
-.brand { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.brand { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; min-height: 28px; }
 .brand h1 { margin: 0; font-size: 18px; font-weight: 650; color: var(--ink); }
+.brand-sum { font-size: 14px; font-weight: 600; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
-/* ---------- Settings ---------- */
+/* ---------- Settings (bottom of the panel) ---------- */
+.panel-bottom { display: flex; flex-wrap: wrap; gap: 8px; border-top: 1px solid var(--line); padding-top: 12px; }
 .settings-btn {
-  display: inline-flex; align-items: center; gap: 6px;
-  padding: 7px 13px 7px 10px;
+  display: inline-flex; align-items: center; gap: 7px;
+  padding: 8px 15px 8px 11px;
   background: var(--field);
   color: var(--ink);
   border: 1px solid var(--field-line);
   font-size: 14px; font-weight: 600;
 }
-.settings-btn svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
-.settings-btn:hover { background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent) 50%, var(--field-line)); }
-.settings-btn[aria-expanded="true"] { background: var(--accent-strong); color: var(--accent-ink); border-color: var(--accent-strong); }
+.settings-btn svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.settings-btn:hover { background: color-mix(in srgb, var(--ink) 7%, var(--field)); }
+.settings-btn[aria-expanded="true"] { background: var(--ink); color: var(--panel); border-color: var(--ink); }
 .card {
   background: var(--field);
   border: 1px solid var(--line);
@@ -196,10 +204,10 @@ button:focus-visible, a:focus-visible, summary:focus-visible, #grip:focus-visibl
   border: 2px solid var(--field-line);
   color: var(--muted);
 }
-.badge.numbered { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.badge.numbered { background: var(--pin); border-color: var(--ink); color: var(--pin-ink); }
 .badge.start { border-color: var(--start); }
 .badge.end { border-color: var(--end); }
-.badge.numbered.start { background: var(--start); border-color: var(--start); color: #fff; }
+.badge.numbered.start { background: var(--start); border-color: var(--start); color: var(--start-ink); }
 .badge.numbered.end { background: var(--end); border-color: var(--end); color: #fff; }
 .rows li.new .badge { border-style: dashed; }
 .remove {
@@ -221,7 +229,7 @@ button:focus-visible, a:focus-visible, summary:focus-visible, #grip:focus-visibl
   background: none; color: var(--muted);
   padding: 8px 6px; font-weight: 600;
 }
-.modes button[aria-checked="true"] { background: var(--panel); color: var(--accent-text); box-shadow: 0 1px 5px rgba(0, 0, 0, 0.14); }
+.modes button[aria-checked="true"] { background: var(--panel); color: var(--ink); box-shadow: 0 1px 5px rgba(0, 0, 0, 0.14); }
 .modes svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 
 /* ---------- Trip options ---------- */
@@ -243,30 +251,31 @@ details > summary::-webkit-details-marker { display: none; }
 
 /* ---------- Status ---------- */
 #status:empty { display: none; }
-#status { padding: 10px 14px; border-radius: 14px; background: var(--accent-soft); font-size: 14px; }
+#status { padding: 10px 14px; border-radius: 14px; background: var(--field); font-size: 14px; }
 #status.error { background: var(--error-bg); color: var(--error-ink); }
 #status.warn { background: var(--warn-bg); color: var(--warn-ink); }
 
 /* ---------- Result ---------- */
 #result { display: flex; flex-direction: column; gap: 10px; border-top: 1px solid var(--line); padding-top: 14px; }
-.summary { background: var(--accent-soft); border-radius: 16px; padding: 12px 14px; }
+.summary { background: var(--field); border-radius: 16px; padding: 12px 14px; border-left: 5px solid var(--accent); }
 .summary .big { font-size: 26px; font-weight: 700; letter-spacing: -0.4px; }
 .summary .muted { font-size: 14px; }
 #list { list-style: none; margin: 0; padding: 0; }
 #list > li { border-bottom: 1px solid var(--line); }
 #list > li:last-child { border-bottom: 0; }
 #list summary { display: flex; align-items: center; gap: 10px; padding: 9px 6px; border-radius: 12px; }
-#list summary:hover { background: color-mix(in srgb, var(--accent) 8%, transparent); }
+#list summary:hover { background: var(--field); }
 #list .num {
   flex: none;
   width: 26px; height: 26px;
   border-radius: 50%;
-  background: var(--accent); color: var(--accent-ink);
+  background: var(--pin); color: var(--pin-ink);
+  box-shadow: inset 0 0 0 2px var(--ink);
   display: grid; place-items: center;
   font-size: 12px; font-weight: 700;
 }
-#list li.first .num { background: var(--start); color: #fff; }
-#list li.last .num { background: var(--end); color: #fff; }
+#list li.first .num { background: var(--start); color: var(--start-ink); box-shadow: none; }
+#list li.last .num { background: var(--end); color: #fff; box-shadow: none; }
 #list .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #list .flag { color: var(--warn-ink); background: var(--warn-bg); border-radius: 999px; font-size: 11px; padding: 1px 7px; flex: none; }
 #list .when { flex: none; font-size: 14px; color: var(--muted); font-variant-numeric: tabular-nums; }
@@ -293,18 +302,20 @@ footer { font-size: 11px; line-height: 1.5; }
 footer a { color: inherit; }
 
 /* ---------- Map bits ---------- */
+/* Snapshot of the old map, faded out while the new style draws underneath. */
+.map-fade { position: absolute; left: 0; top: 0; pointer-events: none; transition: opacity 0.45s ease; }
 .stop-icon {
   width: 30px; height: 30px;
   border-radius: 50%;
-  background: var(--accent); color: var(--accent-ink);
-  border: 2.5px solid #fff;
+  background: var(--pin); color: var(--pin-ink);
+  border: 2.5px solid var(--ink);
   box-shadow: 0 2px 7px rgba(0, 0, 0, 0.35);
   display: grid; place-items: center;
   font: 700 13px/1 system-ui, sans-serif;
   cursor: grab;
 }
-.stop-icon.first { background: var(--start); color: #fff; }
-.stop-icon.last { background: var(--end); color: #fff; }
+.stop-icon.first { background: var(--start); color: var(--start-ink); border-color: var(--pin); }
+.stop-icon.last { background: var(--end); color: #fff; border-color: var(--pin); }
 .maplibregl-popup-content { border-radius: 14px; padding: 10px 14px; font: 14px/1.4 system-ui, sans-serif; background: var(--panel); color: var(--ink); box-shadow: var(--shadow); }
 .maplibregl-popup-tip { border-top-color: var(--panel) !important; border-bottom-color: var(--panel) !important; }
 .maplibregl-popup-close-button { font-size: 18px; padding: 0 6px; color: var(--muted); background: none; border-radius: 6px; }
@@ -317,7 +328,7 @@ footer a { color: inherit; }
   box-shadow: 0 2px 10px rgba(0, 0, 0, 0.18);
 }
 .style-toggle button { padding: 6px 13px; font-size: 13px; font-weight: 600; background: none; color: var(--muted); }
-.style-toggle button[aria-pressed="true"] { background: var(--accent-strong); color: var(--accent-ink); }
+.style-toggle button[aria-pressed="true"] { background: var(--ink); color: var(--panel); }
 .maplibregl-ctrl-top-right .maplibregl-ctrl { margin: 16px 16px 0 0; }
 .maplibregl-ctrl-group { border-radius: 14px !important; box-shadow: 0 2px 10px rgba(0, 0, 0, 0.18) !important; background: var(--panel); }
 .maplibregl-ctrl-group button { border-radius: 0; }
@@ -335,12 +346,15 @@ footer a { color: inherit; }
     top: auto; left: 0; right: 0; bottom: 0;
     width: 100%;
     max-height: none;
-    height: var(--sheet-h, 50dvh);
+    height: calc(var(--sheet-h, 50dvh) + env(safe-area-inset-bottom));
+    overflow: hidden;
     border-radius: 24px 24px 0 0;
     transition: height 0.22s ease;
     padding-bottom: env(safe-area-inset-bottom);
   }
   #panel.dragging { transition: none; }
+  /* Slid all the way down: only the grip and the title row (with the trip total) show. */
+  #panel[data-sheet="mini"] .scroll { overflow: hidden; }
   #grip {
     display: grid; place-items: center;
     height: 26px; flex: none;
@@ -348,7 +362,8 @@ footer a { color: inherit; }
   }
   #grip span { width: 42px; height: 5px; border-radius: 3px; background: var(--field-line); }
   #panel .scroll { padding-top: 0; }
-  .brand { touch-action: none; }
+  /* The title row (with the trip total) stays at the top of the sheet, also when it's slid down. */
+  .brand { touch-action: none; position: sticky; top: 0; z-index: 3; background: var(--panel); margin: 0 -4px; padding: 2px 4px 8px; }
   .handle { width: 28px; height: 40px; color: var(--muted); }
   input, select, textarea { font-size: 16px; } /* stops iOS zooming in on focus */
   .maplibregl-ctrl-top-right .maplibregl-ctrl { margin: 12px 12px 0 0; }

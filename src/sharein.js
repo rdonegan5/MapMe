@@ -1,0 +1,126 @@
+// Turning something shared into MapMe from another app (Google Maps, Apple Maps, a browser…)
+// into one stop. The installed web app receives shares as ?title=…&text=…&url=… (see manifest).
+//
+// parseShared({ title, text, url }) → { text, lat?, lon? } or null when nothing looks like a place.
+//   text: what goes in the stop row (an address when we can find one, else a place name or "lat, lon")
+//   lat/lon: set when the share carried coordinates, so no lookup is needed.
+// Short links (maps.app.goo.gl, goo.gl/maps) can't be opened from a web page, so for those we rely on
+// the name and address Google Maps puts in the shared text.
+
+const URL_RE = /\b(?:https?:\/\/|geo:)[^\s<>"]+/gi;
+const num = (s) => (s !== null && s !== undefined && s !== '' && Number.isFinite(Number(s)) ? Number(s) : null);
+const validLatLon = (lat, lon) => lat !== null && lon !== null && Math.abs(lat) <= 90 && Math.abs(lon) <= 180 && !(lat === 0 && lon === 0);
+
+/** "38.89, -77.03" → {lat, lon} */
+function latLonFrom(s) {
+  const m = /^\s*(-?\d{1,2}(?:\.\d+)?)\s*,\s*(-?\d{1,3}(?:\.\d+)?)\s*$/.exec(s || '');
+  if (!m) return null;
+  const lat = num(m[1]);
+  const lon = num(m[2]);
+  return validLatLon(lat, lon) ? { lat, lon } : null;
+}
+
+const clean = (s) => decodeURIComponent(String(s).replace(/\+/g, ' ')).replace(/\s+/g, ' ').trim();
+function safeClean(s) {
+  try {
+    return clean(s);
+  } catch {
+    return String(s).replace(/\+/g, ' ').trim();
+  }
+}
+
+/** What one link says about a place: {lat, lon, name}. Empty object when it says nothing. */
+export function parsePlaceUrl(raw) {
+  const out = {};
+  if (!raw) return out;
+  // geo:38.89,-77.03?q=38.89,-77.03(The White House)   or   geo:0,0?q=1600 Pennsylvania Ave
+  const geo = /^geo:([^?]*)(?:\?(.*))?$/i.exec(raw.trim());
+  if (geo) {
+    const q = new URLSearchParams(geo[2] || '').get('q');
+    const at = latLonFrom(geo[1].split(';')[0]);
+    if (at) Object.assign(out, at);
+    if (q) {
+      const named = /^\s*(-?[\d.]+\s*,\s*-?[\d.]+)\s*(?:\(([^)]*)\)?)?\s*$/.exec(q); // ")" may have been trimmed off the link
+      if (named) {
+        Object.assign(out, latLonFrom(named[1]) || {});
+        if (named[2]) out.name = safeClean(named[2]);
+      } else out.name = safeClean(q);
+    }
+    return out;
+  }
+  let u;
+  try {
+    u = new URL(raw);
+  } catch {
+    return out;
+  }
+  const host = u.hostname.replace(/^www\./, '');
+  const p = u.searchParams;
+  const path = u.pathname;
+  const isGoogle = /(^|\.)google\.[a-z.]+$/.test(host) || host === 'maps.google.com';
+  const isApple = host === 'maps.apple.com';
+  const isOsm = host === 'openstreetmap.org' || host.endsWith('.openstreetmap.org');
+  if (!isGoogle && !isApple && !isOsm) return out;
+
+  // Coordinates
+  const at = /@(-?\d+\.\d+),(-?\d+\.\d+)/.exec(path);
+  const place3d = /!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)/.exec(raw); // Google's exact pin inside "data="
+  const coordParam = ['ll', 'sll', 'coordinate', 'center'].map((k) => latLonFrom(p.get(k))).find(Boolean);
+  if (place3d) Object.assign(out, { lat: Number(place3d[1]), lon: Number(place3d[2]) });
+  else if (coordParam) Object.assign(out, coordParam);
+  else if (at && validLatLon(Number(at[1]), Number(at[2]))) Object.assign(out, { lat: Number(at[1]), lon: Number(at[2]) });
+  if (isOsm) {
+    const mlat = num(p.get('mlat'));
+    const mlon = num(p.get('mlon'));
+    const hash = /map=\d+(?:\.\d+)?\/(-?\d+\.\d+)\/(-?\d+\.\d+)/.exec(u.hash);
+    if (validLatLon(mlat, mlon)) Object.assign(out, { lat: mlat, lon: mlon });
+    else if (hash) Object.assign(out, { lat: Number(hash[1]), lon: Number(hash[2]) });
+  }
+
+  // Name or address
+  const textParam = ['q', 'query', 'destination', 'daddr', 'address', 'name'].map((k) => p.get(k)).find((v) => v && v.trim());
+  const place = /\/maps\/(?:place|search)\/([^/]+)/.exec(path);
+  const dir = /\/maps\/dir\/(?:[^/]*\/)*?([^/@][^/]*)\/?(?:@|$)/.exec(path);
+  const name = textParam || (place && place[1]) || (dir && dir[1]);
+  if (name) {
+    const n = safeClean(name);
+    const ll = latLonFrom(n);
+    if (ll) {
+      if (out.lat === undefined) Object.assign(out, ll);
+    } else out.name = n;
+  }
+  if (isApple && p.get('name') && p.get('address')) out.name = `${safeClean(p.get('address'))}`;
+  return out;
+}
+
+/** An address-looking line: a house number and a comma, or a few commas ("Paris, Île-de-France, France"). */
+const looksLikeAddress = (s) => (/\d/.test(s) && s.includes(',')) || (s.match(/,/g) || []).length >= 2;
+
+export function parseShared({ title = '', text = '', url = '' } = {}) {
+  const all = [title, text, url].filter(Boolean).join('\n');
+  if (!all.trim()) return null;
+  const urls = [...all.matchAll(URL_RE)].map((m) => m[0].replace(/[).,;]+$/, ''));
+  const fromUrls = urls.map(parsePlaceUrl).reduce((acc, x) => ({ ...x, ...acc }), {});
+  const mapsLink = urls.some((x) => /^geo:|google\.[a-z.]+\/maps|maps\.google\.|maps\.app\.goo\.gl|goo\.gl\/maps|maps\.apple\.com|openstreetmap\.org/i.test(x));
+
+  // The words people or apps shared, without links and boilerplate.
+  const lines = all
+    .replace(URL_RE, '\n')
+    .split(/\r?\n/)
+    .map((l) => l.replace(/\s+/g, ' ').trim().replace(/^[-–•:|]+\s*|\s*[-–•:|]+$/g, ''))
+    .filter((l) => l && !/^(shared|sent) (from|via|with)\b/i.test(l) && !/^(check out|look at) /i.test(l))
+    .filter((l, i, a) => a.indexOf(l) === i);
+  const coords = lines.map(latLonFrom).find(Boolean);
+  const address = lines.find(looksLikeAddress);
+  const shortLine = lines.find((l) => l.length <= 80);
+
+  const lat = fromUrls.lat ?? coords?.lat;
+  const lon = fromUrls.lon ?? coords?.lon;
+  const hasCoords = lat !== undefined && lon !== undefined;
+  // Prefer a full address (it geocodes best), then the name from the link, then a short line of text.
+  let stop = address || fromUrls.name || (hasCoords || mapsLink || !urls.length ? shortLine : null);
+  if (stop && latLonFrom(stop)) stop = null;
+  if (!stop && hasCoords) stop = `${+lat.toFixed(6)}, ${+lon.toFixed(6)}`;
+  if (!stop) return null;
+  return hasCoords ? { text: stop, lat, lon } : { text: stop };
+}

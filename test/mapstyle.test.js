@@ -30,7 +30,7 @@ const sample = () => ({
 const byId = (s) => Object.fromEntries(s.layers.map((l) => [l.id, l]));
 const visible = (l) => l.layout?.visibility !== 'none';
 
-test('detailed: sage palette on ground, water, roads, buildings; minor POIs hidden', () => {
+test('detailed: neutral palette on ground, water, roads, buildings; minor POIs hidden', () => {
   const p = PALETTES.light;
   const s = byId(detailedStyle(sample()));
   assert.equal(s.background.paint['background-color'], p.background);
@@ -53,7 +53,7 @@ test('simple: only ground, parks, water, roads and main labels stay visible', ()
     'road_motorway', 'road_secondary_tertiary', 'water',
   ]);
   assert.equal(s.landcover_wood.paint['fill-color'], s.park.paint['fill-color']); // one green
-  assert.equal(s.road_secondary_tertiary.paint['line-color'], '#ffffff'); // white streets, only highways tinted
+  assert.equal(s.road_secondary_tertiary.paint['line-color'], PALETTES.light.minor); // plain streets, only highways tinted
 });
 
 test('dark palettes are used in dark mode', () => {

@@ -12,7 +12,9 @@ Licensed under the GNU GPL v3 or later (see `LICENSE`).
 
 - Full-screen map with a floating card (computer) or a bottom sheet you can drag (phone).
 - One row per destination: drag the handle (or use arrow keys) to reorder, paste several lines into a row, or use "Paste a list". Rows show their route number after solving.
-- Simple map by default: OpenFreeMap "liberty" vector tiles repainted with a soft, friendly palette (and a dusk palette in dark mode), or the detailed OpenStreetMap map with one tap. Smooth zooming (MapLibre GL).
+- Simple map by default: OpenFreeMap "liberty" vector tiles repainted with a dim, easy-on-the-eyes stone palette (and a dark palette in dark mode), or the detailed map with one tap. Switching crossfades and keeps the route. Smooth zooming (MapLibre GL).
+- Pins that land on top of each other fan out, so no stop looks skipped. On phones the sheet slides all the way down to show the map.
+- Installable web app. On Android, once installed, MapMe appears in the Share menu of Google Maps and other apps: sharing a place adds it as a stop (Google/Apple Maps links, `geo:` links, OpenStreetMap links, or text with an address). iPhones don't support receiving shares from websites.
 - Routing results are cached in the browser for 3 hours (travel times in a stop-order-independent form), so revisiting or reordering a route is instant.
 - Car, bike or walking routes; start at the first stop, start and end at fixed stops, round trip, or any order.
 - Departure time and time spent at each stop (one value for all, or per stop), giving arrival and finish times.
@@ -56,6 +58,8 @@ key for everyone or a self-hosted router.
 | File | What |
 |---|---|
 | `index.html`, `style.css`, `favicon.svg` | page |
+| `manifest.webmanifest`, `sw.js`, `icons/` | installable app and share target (icons drawn by `scripts/make-icons.mjs`) |
+| `src/sharein.js` | turns a shared link or text into a stop |
 | `src/app.js` | UI, map, state, share links |
 | `src/api.js` | Nominatim, OSRM/FOSSGIS and OpenRouteService calls, per-service rate limit |
 | `src/geo.js` | distances, fallback matrix, ambiguity handling, Google Maps links, formatting |

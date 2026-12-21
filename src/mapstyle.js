@@ -1,29 +1,31 @@
 // Map styles, both built from OpenFreeMap's Liberty style (free, no key).
 //
-// "Detailed": Liberty repainted with a soft, friendly palette: sage ground, green parks,
+// "Detailed": Liberty repainted with a soft, friendly palette: warm-grey ground, green parks,
 //   blue water, white streets, gentle yellow/orange main roads, edged buildings, fewer POIs.
 // "Simple": a phone-navigation-style map (think Google/Apple Maps, Waze): only ground,
 //   parks, water, roads and the main labels. No buildings, shops, rail, land use or relief.
 
 export const LIBERTY_URL = 'https://tiles.openfreemap.org/styles/liberty';
 
-const SAGE = {
+// Dim, neutral warm-stone ground (easy on the eyes, not tinted, no bright white); colour only where it means something
+// (green parks, blue water, warm main roads).
+const PALETTE = {
   light: {
-    background: '#eaf0e8', residential: '#e5ece3', park: '#cde8c8', wood: '#c4e2bd', grass: '#d2eacb', sand: '#efebd6',
-    water: '#a9d5ec', waterLine: '#9dcde8', building: '#dfe6dc', buildingEdge: '#cbd6c8', building3d: '#e2e9df',
-    minor: '#ffffff', minorCase: '#d6ded3', major: '#fff4d2', majorCase: '#e5d3a6', motorway: '#ffdfa6', motorwayCase: '#e9bf7f',
-    rail: '#c9d1c6', path: '#ffffff', hospital: '#f6e0e2', school: '#edefd6', cemetery: '#d5e6cd', pitch: '#d9ebd0', aeroway: '#e3e9e1',
-    label: '#3a4741', labelSoft: '#66746c', waterLabel: '#467aa0', halo: '#ffffff', earthMax: 1,
+    background: '#dedad2', residential: '#d9d5cc', park: '#bcd9b2', wood: '#b3d3a8', grass: '#c5ddbb', sand: '#e2dbc3',
+    water: '#98c4e0', waterLine: '#8dbbd9', building: '#d2cdc4', buildingEdge: '#c0bab0', building3d: '#d6d1c8',
+    minor: '#eeebe5', minorCase: '#c8c2b8', major: '#f0e3bf', majorCase: '#d5bf8c', motorway: '#eecb94', motorwayCase: '#d4a96a',
+    rail: '#bfb9b0', path: '#eeebe5', hospital: '#e6d0d2', school: '#e0dac6', cemetery: '#c9d8c0', pitch: '#c6dcbc', aeroway: '#d6d2ca',
+    label: '#34312d', labelSoft: '#625d57', waterLabel: '#36698f', halo: '#eeebe5', earthMax: 0.92,
   },
   dark: {
-    background: '#18201c', residential: '#1b241f', park: '#1f3527', wood: '#1e3226', grass: '#213729', sand: '#2b2a22',
-    water: '#163246', waterLine: '#1c3d57', building: '#252f2a', buildingEdge: '#303b35', building3d: '#27312c',
-    minor: '#313c36', minorCase: '#222b26', major: '#46473a', majorCase: '#2d2e27', motorway: '#5a4c31', motorwayCase: '#3a3125',
-    rail: '#36413b', path: '#2c3631', hospital: '#38292c', school: '#2c2f26', cemetery: '#233229', pitch: '#223328', aeroway: '#222b26',
-    label: '#d5dfd9', labelSoft: '#97a69d', waterLabel: '#7fb3d8', halo: '#18201c', earthMax: 0.35,
+    background: '#1b1d21', residential: '#1e2125', park: '#1f3326', wood: '#1d3024', grass: '#203427', sand: '#2c2a23',
+    water: '#15304a', waterLine: '#1b3c5c', building: '#272a2f', buildingEdge: '#31353b', building3d: '#2a2d32',
+    minor: '#363a40', minorCase: '#24272b', major: '#4a463a', majorCase: '#2f2d27', motorway: '#5c4d33', motorwayCase: '#3b3226',
+    rail: '#3a3d42', path: '#2f3237', hospital: '#3a2a2e', school: '#2e2d27', cemetery: '#243127', pitch: '#223127', aeroway: '#24272b',
+    label: '#dfe1e4', labelSoft: '#9ba0a7', waterLabel: '#7fb3d8', halo: '#1b1d21', earthMax: 0.35,
   },
 };
-export const PALETTES = SAGE;
+export const PALETTES = PALETTE;
 
 // ---------- shared painting ----------
 const FILLS = {
@@ -93,9 +95,9 @@ const hide = (layer) => {
 // ---------- Detailed ----------
 const DETAILED_HIDDEN = new Set(['poi_r20', 'poi_r7']);
 
-/** Detailed map: Liberty with the soft sage palette (modified in place and returned). */
+/** Detailed map: Liberty with the soft neutral palette (modified in place and returned). */
 export function detailedStyle(style, dark = false) {
-  paint(style, dark ? SAGE.dark : SAGE.light);
+  paint(style, dark ? PALETTE.dark : PALETTE.light);
   for (const layer of style.layers || []) if (DETAILED_HIDDEN.has(layer.id)) hide(layer);
   return style;
 }
@@ -114,9 +116,8 @@ export function keptInSimple(id) {
 
 /** Simple map: few layers, calm colours, parks and woods as one green (modified in place and returned). */
 export function simpleStyle(style, dark = false) {
-  const base = dark ? SAGE.dark : SAGE.light;
-  const p = { ...base, wood: base.park, grass: base.park, major: '#ffffff', majorCase: dark ? base.minorCase : '#d3dbd0' };
-  if (dark) p.major = base.minor;
+  const base = dark ? PALETTE.dark : PALETTE.light;
+  const p = { ...base, wood: base.park, grass: base.park, major: base.minor, majorCase: base.minorCase };
   paint(style, p);
   for (const layer of style.layers || []) {
     if (!keptInSimple(layer.id)) hide(layer);
