@@ -10,6 +10,10 @@ Licensed under the GNU GPL v3 or later (see `LICENSE`).
 
 ## Features
 
+- Full-screen map with a floating card (computer) or a bottom sheet you can drag (phone).
+- One row per stop (paste several lines into a row, or use "Paste a list"); rows show their route number after solving.
+- Simple map by default (OpenFreeMap "positron" vector tiles with a light tint, real dark style in dark mode),
+  or the detailed OpenStreetMap map with one tap. If MapLibre/WebGL can't load, a softened OSM map is used.
 - Car, bike or walking routes; start at the first stop, start and end at fixed stops, round trip, or any order.
 - Departure time and time spent at each stop (one value for all, or per stop), giving arrival and finish times.
 - Share link: the whole trip (stops, pins, options) is kept in the URL `#fragment`, so you can bookmark or send it.
@@ -37,11 +41,14 @@ npm test       # unit tests (node --test, no dependencies)
    [OSRM demo server](https://github.com/Project-OSRM/osrm-backend/wiki/Demo-server); bike and walking use the
    [FOSSGIS servers](https://routing.openstreetmap.de/about.html). Both allow light, non-commercial use at 1 request per
    second, which MapMe respects. With a visitor's own free [OpenRouteService](https://openrouteservice.org/) key
-   (Settings; stored only in their browser) ORS is used instead. If routing fails, MapMe falls back to straight-line
-   distance × 1.3 at a typical speed for the mode, and says so.
+   (Settings; stored only in their browser) ORS is tried first, at `api.heigit.org/openrouteservice` (the old
+   `api.openrouteservice.org` was retired on 2026-11-24). Fall-back order: ORS → free server → straight-line
+   distance × 1.3 at a typical speed for the mode. MapMe says which one it used.
 3. **Order** (`src/solver.js`): nearest-neighbour (from every allowed start), then local search with 2-opt reversals and
    single-stop moves until nothing improves. Works on asymmetric matrices (one-way streets).
-4. **Output**: Leaflet + OpenStreetMap tiles, road geometry from the same routing service.
+4. **Output**: Leaflet; simple map from [OpenFreeMap](https://openfreemap.org/) via MapLibre GL
+   (loaded on demand, pinned with integrity hashes), detailed map from OpenStreetMap tiles; road geometry from the
+   same routing service.
 
 Limits: up to 40 stops. The free services are shared and best-effort; if MapMe gets popular, the next step is the ORS
 key for everyone or a self-hosted router.

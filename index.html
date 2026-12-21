@@ -2,11 +2,11 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="color-scheme" content="light dark" />
-    <meta name="theme-color" content="#2f6f73" />
+    <meta name="theme-color" content="#0b7a66" />
     <title>MapMe: the quickest order to visit all your stops</title>
-    <meta name="description" content="Paste a list of addresses and MapMe finds a quick order to visit them all, with a map, arrival times and a Google Maps link. Free, no sign-up." />
+    <meta name="description" content="Add your stops and MapMe finds a quick order to visit them all, with a map, arrival times and a Google Maps link. Free, no sign-up." />
     <link
       rel="stylesheet"
       href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
@@ -17,87 +17,107 @@
     <link rel="icon" href="favicon.svg" type="image/svg+xml" />
   </head>
   <body>
-    <main id="map" aria-label="Map"></main>
+    <div id="map" aria-label="Map"></div>
 
-    <aside id="panel">
-      <header>
-        <h1>MapMe</h1>
-        <p class="sub">Paste your stops, one per line. MapMe finds a quick order to visit them all.</p>
-      </header>
+    <aside id="panel" data-sheet="full" aria-label="Trip planner">
+      <div id="grip" role="button" tabindex="0" aria-label="Resize the panel"><span></span></div>
 
-      <form id="form">
-        <label for="stops">Stops (addresses or <code>lat, lon</code>)</label>
-        <textarea id="stops" rows="8" spellcheck="false" placeholder="The White House, Washington, DC&#10;Lincoln Memorial&#10;Union Station, Washington, DC&#10;38.8887, -77.0260"></textarea>
+      <div class="scroll">
+        <header class="brand">
+          <h1>MapMe</h1>
+          <p class="muted">The quickest order to visit all your stops</p>
+        </header>
 
-        <div class="row">
-          <label>Travel by
-            <select id="mode">
-              <option value="car">Car</option>
-              <option value="bike">Bike</option>
-              <option value="foot">Walking</option>
+        <section id="plan" aria-label="Your stops">
+          <ol id="rows" class="rows"></ol>
+          <div class="row-links">
+            <button type="button" id="pastetoggle" class="linkish">Paste a list</button>
+            <button type="button" id="clearall" class="linkish">Clear all</button>
+          </div>
+          <div id="pastebox" hidden>
+            <textarea id="pastearea" rows="6" spellcheck="false" placeholder="One stop per line&#10;e.g. The White House, Washington, DC"></textarea>
+            <div class="buttons">
+              <button type="button" id="pasteadd">Add these stops</button>
+              <button type="button" id="pastecancel" class="secondary">Cancel</button>
+            </div>
+          </div>
+
+          <div class="modes" role="radiogroup" aria-label="Travel by">
+            <button type="button" role="radio" data-mode="car" aria-checked="true">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 13.5 5.6 7.6A2 2 0 0 1 7.5 6.3h9a2 2 0 0 1 1.9 1.3l2.1 5.9V18a1 1 0 0 1-1 1h-15a1 1 0 0 1-1-1z" /><path d="M3.5 13.5h17" /><circle cx="7.5" cy="16.2" r="1.2" /><circle cx="16.5" cy="16.2" r="1.2" /></svg>
+              <span>Car</span>
+            </button>
+            <button type="button" role="radio" data-mode="bike" aria-checked="false">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5.5" cy="16" r="3.5" /><circle cx="18.5" cy="16" r="3.5" /><path d="M5.5 16 9 9h6.5l3 7M9 9l3.5 7H5.5M13.5 5.5h2.5" /></svg>
+              <span>Bike</span>
+            </button>
+            <button type="button" role="radio" data-mode="foot" aria-checked="false">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="13" cy="4.2" r="1.8" /><path d="m10 21 2.2-6.2-2.7-2.8 1.2-4.8 3.6 3 3.2 1.1M9.5 12 7 15.5" /></svg>
+              <span>Walk</span>
+            </button>
+          </div>
+
+          <details id="tripopts">
+            <summary>
+              <span class="label">Trip options</span>
+              <span id="optsummary" class="muted"></span>
+            </summary>
+            <fieldset>
+              <legend>Route</legend>
+              <label><input type="radio" name="shape" value="start" checked /> Start at the first stop, end anywhere</label>
+              <label><input type="radio" name="shape" value="startEnd" /> Start at the first stop, end at the last</label>
+              <label><input type="radio" name="shape" value="loop" /> Round trip back to the first stop</label>
+              <label><input type="radio" name="shape" value="free" /> Any start and end</label>
+            </fieldset>
+            <div class="optrow">
+              <label>Leave at <input type="time" id="depart" /></label>
+              <label>Stay at each stop <span class="nowrap"><input type="number" id="dwell" min="0" max="1440" step="5" value="0" inputmode="numeric" /> min</span></label>
+            </div>
+          </details>
+
+          <button type="button" id="go" class="primary wide">Find the best order</button>
+          <p class="center"><button type="button" id="example" class="linkish">or try an example</button></p>
+        </section>
+
+        <div id="status" role="status" aria-live="polite"></div>
+
+        <section id="result" hidden aria-label="Your route">
+          <div class="summary">
+            <div id="totaltime" class="big"></div>
+            <div id="totalsub" class="muted"></div>
+          </div>
+          <ol id="list"></ol>
+          <div id="actions"></div>
+        </section>
+
+        <details id="settings">
+          <summary>Settings</summary>
+          <label>Distances in
+            <select id="units">
+              <option value="mi">miles</option>
+              <option value="km">kilometers</option>
             </select>
           </label>
-          <label>Leave at
-            <input type="time" id="depart" />
-          </label>
-          <label>Stay at each stop
-            <span class="suffix"><input type="number" id="dwell" min="0" max="1440" step="5" value="0" inputmode="numeric" /> min</span>
-          </label>
-        </div>
+          <label for="orskey">OpenRouteService key (optional)</label>
+          <input type="password" id="orskey" autocomplete="off" spellcheck="false" placeholder="Paste your free key" />
+          <p class="hint">
+            With your own free key from <a href="https://openrouteservice.org/dev/#/signup" target="_blank" rel="noopener">openrouteservice.org</a>,
+            MapMe gets travel times from OpenRouteService first, and uses the shared free servers only if that fails.
+            Your key stays in this browser and is sent only to OpenRouteService.
+          </p>
+          <button type="button" id="clearcache" class="secondary small">Forget saved place lookups</button>
+        </details>
 
-        <fieldset>
-          <legend>Route shape</legend>
-          <label><input type="radio" name="shape" value="start" checked /> Start at the first stop, finish anywhere</label>
-          <label><input type="radio" name="shape" value="startEnd" /> Start at the first stop, finish at the last</label>
-          <label><input type="radio" name="shape" value="loop" /> Round trip back to the first stop</label>
-          <label><input type="radio" name="shape" value="free" /> Any start, any finish</label>
-        </fieldset>
-
-        <div class="buttons">
-          <button type="submit" id="go">Find route</button>
-          <button type="button" id="example" class="secondary">Try an example</button>
-        </div>
-      </form>
-
-      <div id="status" role="status" aria-live="polite"></div>
-
-      <section id="result" hidden>
-        <h2>Your route</h2>
-        <p id="total"></p>
-        <p class="hint">Drag a pin on the map to fix a wrong location.</p>
-        <ol id="list"></ol>
-        <div id="actions"></div>
-      </section>
-
-      <details id="settings">
-        <summary>Settings</summary>
-        <label>Distances in
-          <select id="units">
-            <option value="mi">miles</option>
-            <option value="km">kilometres</option>
-          </select>
-        </label>
-        <label for="orskey">Your OpenRouteService key (optional)</label>
-        <input type="password" id="orskey" autocomplete="off" spellcheck="false" placeholder="paste a free key to use OpenRouteService" />
-        <p class="hint">
-          With a free key from <a href="https://openrouteservice.org/dev/#/signup" target="_blank" rel="noopener">openrouteservice.org</a>,
-          MapMe uses OpenRouteService for travel times instead of the shared free servers. The key stays in this browser
-          and is sent only to OpenRouteService.
-        </p>
-        <button type="button" id="clearcache" class="secondary small">Forget saved lookups</button>
-      </details>
-
-      <footer>
-        Places from <a href="https://nominatim.openstreetmap.org/" target="_blank" rel="noopener">Nominatim</a>
-        (one lookup per second; results are remembered in your browser). Routes from the
-        <a href="https://project-osrm.org/" target="_blank" rel="noopener">OSRM</a> demo server (car) and
-        <a href="https://routing.openstreetmap.de/about.html" target="_blank" rel="noopener">FOSSGIS</a> (bike, walking),
-        or OpenRouteService with your key. Map data ©
-        <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors;
-        <a href="https://www.openstreetmap.org/fixthemap" target="_blank" rel="noopener">fix the map</a>.
-        Your stops are sent only to these services. MapMe has no server, cookies or tracking.
-        <a href="https://github.com/rdonegan5/MapMe" target="_blank" rel="noopener">Source</a> (GPL-3.0).
-      </footer>
+        <footer class="muted">
+          Places: <a href="https://nominatim.openstreetmap.org/" target="_blank" rel="noopener">Nominatim</a> ·
+          Routes: <a href="https://project-osrm.org/" target="_blank" rel="noopener">OSRM</a>,
+          <a href="https://routing.openstreetmap.de/about.html" target="_blank" rel="noopener">FOSSGIS</a> ·
+          Data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>
+          (<a href="https://www.openstreetmap.org/fixthemap" target="_blank" rel="noopener">fix the map</a>).
+          Your stops go only to these services. No accounts, cookies or tracking.
+          <a href="https://github.com/rdonegan5/MapMe" target="_blank" rel="noopener">Source</a>
+        </footer>
+      </div>
     </aside>
 
     <script

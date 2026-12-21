@@ -15,7 +15,8 @@ const OSRM_BASE = {
   bike: 'https://routing.openstreetmap.de/routed-bike',
   foot: 'https://routing.openstreetmap.de/routed-foot',
 };
-const ORS = 'https://api.openrouteservice.org/v2';
+// api.openrouteservice.org was retired on 2026-11-24 (it now answers 410 Gone).
+const ORS = 'https://api.heigit.org/openrouteservice/v2';
 const ORS_PROFILE = { car: 'driving-car', bike: 'cycling-regular', foot: 'foot-walking' };
 const GAP_MS = 1100; // a little over 1 s between requests to the same service
 const CACHE_PREFIX = 'mapme:geo:v2:';
@@ -123,14 +124,16 @@ async function orsPost(path, key, body) {
     body: JSON.stringify(body),
   });
   if (!res.ok) {
-    let msg = `${res.status}`;
+    if (res.status === 401 || res.status === 403) throw new Error('your key was not accepted; check it in Settings');
+    if (res.status === 429) throw new Error("your key's daily limit is used up");
+    let msg = `error ${res.status}`;
     try {
       const j = await res.json();
-      msg = j.error?.message || j.error || msg;
+      msg = j.error?.message || (typeof j.error === 'string' ? j.error : msg);
     } catch {
       /* not JSON */
     }
-    throw new Error(`OpenRouteService: ${msg}`);
+    throw new Error(msg);
   }
   return res.json();
 }
@@ -149,31 +152,47 @@ async function orsLine(points, mode, key) {
   return data.features?.[0]?.geometry?.coordinates?.map(([lon, lat]) => [lat, lon]) ?? null;
 }
 
-/** Human-readable name of the service used for a mode. */
-export function providerName(mode, orsKey) {
-  if (orsKey) return 'OpenRouteService';
+/** Human-readable name of the free service used for a mode. */
+export function providerName(mode) {
   return mode === 'car' ? 'OSRM demo server' : 'FOSSGIS routing server';
 }
 
 /**
  * Travel-time (s) and distance (m) matrices for `mode` ('car' | 'bike' | 'foot').
- * Falls back to straight-line estimates if the service fails.
- * @returns {{durations:number[][], distances:number[][], source:'road'|'straight', patched:number, error?:string}}
+ * Order of attempts: OpenRouteService (only with a key) → free OSRM server → straight-line estimates.
+ * @returns {{durations:number[][], distances:number[][], source:'road'|'straight', provider:string,
+ *            patched:number, error?:string, orsError?:string}}
  */
 export async function travelMatrix(points, mode, orsKey) {
+  let orsError;
+  if (orsKey) {
+    try {
+      return { ...(await orsTable(points, mode, orsKey)), source: 'road', provider: 'OpenRouteService' };
+    } catch (err) {
+      console.warn('OpenRouteService failed, trying the free server', err);
+      orsError = err.message;
+    }
+  }
   try {
-    const m = orsKey ? await orsTable(points, mode, orsKey) : await osrmTable(points, mode);
-    return { ...m, source: 'road' };
+    return { ...(await osrmTable(points, mode)), source: 'road', provider: providerName(mode), orsError };
   } catch (err) {
     console.warn('Routing failed, using straight lines', err);
-    return { ...straightLineMatrix(points, MODE_SPEED_KMH[mode]), source: 'straight', patched: 0, error: err.message };
+    return { ...straightLineMatrix(points, MODE_SPEED_KMH[mode]), source: 'straight', provider: 'estimate', patched: 0, error: err.message, orsError };
   }
 }
 
-/** Road geometry through the ordered stops as [[lat, lon], ...], or null. */
+/** Road geometry through the ordered stops as [[lat, lon], ...], or null. Same fall-back order. */
 export async function routeLine(points, mode, orsKey) {
+  if (orsKey) {
+    try {
+      const line = await orsLine(points, mode, orsKey);
+      if (line) return line;
+    } catch (err) {
+      console.warn('OpenRouteService route failed, trying the free server', err);
+    }
+  }
   try {
-    return orsKey ? await orsLine(points, mode, orsKey) : await osrmLine(points, mode);
+    return await osrmLine(points, mode);
   } catch (err) {
     console.warn('Route geometry failed', err);
     return null;
