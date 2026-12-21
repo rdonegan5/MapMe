@@ -1,12 +1,12 @@
 // UI: stops, options, geocoding, travel times, solving, map, results, sharing.
 /* global maplibregl */
-import { solveRoute } from './solver.js';
-import { geocode, travelMatrix, routeLine, providerName } from './api.js';
-import { parseLatLon, googleMapsLinks, formatDuration, formatDistance, pickByProximity, outliers, boundingBox, MODE_SPEED_KMH } from './geo.js';
-import { buildSchedule, parseClock, formatClock } from './schedule.js';
-import { encodeState, decodeState } from './share.js';
-import { makeCache, canonicalOrder } from './cache.js';
-import { LIBERTY_URL, softenLiberty, osmRasterStyle } from './mapstyle.js';
+import { solveRoute } from './solver.js?v=202612210217';
+import { geocode, travelMatrix, routeLine, providerName } from './api.js?v=202612210217';
+import { parseLatLon, googleMapsLinks, formatDuration, formatDistance, pickByProximity, outliers, boundingBox, MODE_SPEED_KMH } from './geo.js?v=202612210217';
+import { buildSchedule, parseClock, formatClock } from './schedule.js?v=202612210217';
+import { encodeState, decodeState } from './share.js?v=202612210217';
+import { makeCache, canonicalOrder } from './cache.js?v=202612210217';
+import { LIBERTY_URL, softenLiberty, osmRasterStyle } from './mapstyle.js?v=202612210217';
 
 const MAX_STOPS = 40; // be gentle with the shared free services
 const TEXT_KEY = 'mapme:last-input';
