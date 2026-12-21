@@ -13,10 +13,10 @@
       integrity="sha384-uTttxo/aOKbdE5RlD/SPzSDoDmNvGlUYPjONi2MN/b7c9HPSvW07OIuyP7uL6jxK"
       crossorigin="anonymous"
     />
-    <link rel="stylesheet" href="style.css?v=202612210549" />
+    <link rel="stylesheet" href="style.css?v=202612210825" />
     <link rel="manifest" href="manifest.webmanifest" />
     <link rel="apple-touch-icon" href="icons/icon-192.png" />
-    <link rel="icon" href="favicon.svg?v=202612210549" type="image/svg+xml" />
+    <link rel="icon" href="favicon.svg?v=202612210825" type="image/svg+xml" />
   </head>
   <body>
     <div id="map" aria-label="Map"></div>
@@ -31,7 +31,15 @@
         </header>
 
         <section id="plan" aria-label="Your stops">
-          <ol id="rows" class="rows"></ol>
+          <div class="search">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5" /><path d="m20 20-4.4-4.4" /></svg>
+            <input type="search" id="search" placeholder="Search for a place, or paste a link" autocomplete="off" spellcheck="false" enterkeyhint="search"
+              role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="suggestions" aria-label="Search for a place to add" />
+            <button type="button" id="pasteclip" class="paste-btn" title="Add what you copied (a place, address or map link)">Paste</button>
+            <ul id="suggestions" role="listbox" aria-label="Places" hidden></ul>
+          </div>
+          <ol id="rows" class="rows" aria-label="Destinations"></ol>
+          <p id="rowhint" class="hint" hidden></p>
           <div class="row-links">
             <button type="button" id="pastetoggle" class="linkish">Paste a list</button>
             <button type="button" id="clearall" class="linkish">Clear all</button>
@@ -64,13 +72,6 @@
               <span class="label">Trip options</span>
               <span id="optsummary" class="muted"></span>
             </summary>
-            <fieldset>
-              <legend>Route</legend>
-              <label><input type="radio" name="shape" value="start" checked /> Start at the first stop, end anywhere</label>
-              <label><input type="radio" name="shape" value="startEnd" /> Start at the first stop, end at the last</label>
-              <label><input type="radio" name="shape" value="loop" /> Round trip back to the first stop</label>
-              <label><input type="radio" name="shape" value="free" /> Any start and end</label>
-            </fieldset>
             <div class="optrow">
               <label>Leave at <input type="time" id="depart" /></label>
               <label>Stay at each stop <span class="nowrap"><input type="number" id="dwell" min="0" max="1440" step="5" value="0" inputmode="numeric" /> min</span></label>
@@ -112,6 +113,7 @@
               <option value="km">kilometers</option>
             </select>
           </label>
+          <label class="check"><input type="checkbox" id="uselocation" checked /> Start trips from my location</label>
           <label class="field" for="orskey">OpenRouteService key (optional)</label>
           <input type="password" id="orskey" autocomplete="off" spellcheck="false" placeholder="Paste your free key" />
           <p class="hint">
@@ -119,6 +121,17 @@
             MapMe gets travel times from OpenRouteService first, and uses the shared free servers only if that fails.
             Your key stays in this browser and is sent only to OpenRouteService.
           </p>
+          <details class="howto">
+            <summary>Share places to MapMe from iPhone apps</summary>
+            <p class="hint">iPhones don't let websites appear in the Share menu, but a free Apple Shortcut can open MapMe with what you share:</p>
+            <ol class="hint">
+              <li>Open the <b>Shortcuts</b> app, tap <b>+</b>, and name the shortcut <b>Map It</b>.</li>
+              <li>Tap the <b>ⓘ</b> (or the shortcut name) and turn on <b>Show in Share Sheet</b>.</li>
+              <li>Add the action <b>URL Encode</b> (it encodes the <i>Shortcut Input</i>).</li>
+              <li>Add the action <b>Open URLs</b> and type <code id="shortcuturl">https://rdonegan5.github.io/MapMe/?text=</code> followed by the <i>URL Encoded Text</i> variable.</li>
+            </ol>
+            <p class="hint">Now in Apple Maps, Google Maps or Safari: <b>Share → Map It</b>. TikTok and Instagram don't share a video's location; MapMe reads a TikTok caption when it names the place. Or copy a place and tap <b>Paste</b> next to the search box.</p>
+          </details>
           <p class="hint">
             Install MapMe on an Android phone (browser menu, then "Install app" or "Add to Home screen") and it shows up
             when you tap Share in Google Maps and other apps, so you can add a place straight to your stops.
@@ -132,7 +145,8 @@
           contributors (<a href="https://www.openstreetmap.org/fixthemap" target="_blank" rel="noopener">fix the map</a>) ·
           Map style <a href="https://openfreemap.org" target="_blank" rel="noopener">OpenFreeMap</a>,
           © <a href="https://www.openmaptiles.org/" target="_blank" rel="noopener">OpenMapTiles</a> ·
-          Places <a href="https://nominatim.openstreetmap.org/" target="_blank" rel="noopener">Nominatim</a> ·
+          Places <a href="https://nominatim.openstreetmap.org/" target="_blank" rel="noopener">Nominatim</a>,
+          search <a href="https://photon.komoot.io/" target="_blank" rel="noopener">Photon</a> by komoot ·
           Routes <a href="https://project-osrm.org/" target="_blank" rel="noopener">OSRM</a>,
           <a href="https://routing.openstreetmap.de/about.html" target="_blank" rel="noopener">FOSSGIS</a> ·
           Map display <a href="https://maplibre.org/" target="_blank" rel="noopener">MapLibre</a>.
@@ -147,6 +161,6 @@
       integrity="sha384-X6kbdejl82fAIaiA17OIV7LfhWyT6rQvwuUjE6h1+vcrMM+DMjVkzy6lgHDrNksF"
       crossorigin="anonymous"
     ></script>
-    <script type="module" src="src/app.js?v=202612210549"></script>
+    <script type="module" src="src/app.js?v=202612210825"></script>
   </body>
 </html>

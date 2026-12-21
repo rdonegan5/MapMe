@@ -7,7 +7,7 @@
 // Optional: a visitor's own OpenRouteService key (stored only in their browser)
 //   replaces the free routing servers for all three modes.
 
-import { haversine, straightLineEstimate, straightLineMatrix, MODE_SPEED_KMH } from './geo.js?v=202612210549';
+import { haversine, straightLineEstimate, straightLineMatrix, MODE_SPEED_KMH } from './geo.js?v=202612210825';
 
 const NOMINATIM = 'https://nominatim.openstreetmap.org/search';
 const OSRM_BASE = {
@@ -196,6 +196,58 @@ export async function routeLine(points, mode, orsKey) {
     return await osrmLine(points, mode);
   } catch (err) {
     console.warn('Route geometry failed', err);
+    return null;
+  }
+}
+
+// ---------- Place search as you type (Photon by komoot: free, made for autocomplete) ----------
+const PHOTON = 'https://photon.komoot.io/api/';
+const searchMemo = new Map();
+
+/** One line for a Photon result: "Joe's Pizza", "7 Carmine Street, New York, NY". */
+export function describePlace(props) {
+  const street = [props.housenumber, props.street].filter(Boolean).join(' ');
+  const town = props.city || props.town || props.village || props.district || props.county || '';
+  const title = props.name || street || town || props.state || props.country || '';
+  const parts = [props.name && street ? street : '', town !== title ? town : '', props.state !== title ? props.state : '', props.countrycode && props.countrycode !== 'US' ? props.country : ''];
+  return { title, detail: parts.filter(Boolean).join(', ') };
+}
+
+/**
+ * Up to 6 places matching `q`, nearest to `near` first. Resolves to [] when cancelled or offline.
+ * @returns {Promise<{title, detail, lat, lon}[]>}
+ */
+export async function searchPlaces(q, { near = null, signal } = {}) {
+  const p = new URLSearchParams({ q, limit: '6' });
+  if (near) {
+    p.set('lat', near.lat.toFixed(4));
+    p.set('lon', near.lon.toFixed(4));
+  }
+  const lang = (navigator.language || 'en').slice(0, 2);
+  if (['en', 'de', 'fr', 'it'].includes(lang)) p.set('lang', lang);
+  const url = `${PHOTON}?${p}`;
+  if (searchMemo.has(url)) return searchMemo.get(url);
+  try {
+    const res = await fetch(url, { signal });
+    if (!res.ok) return [];
+    const data = await res.json();
+    const out = (data.features || []).map((f) => ({ ...describePlace(f.properties || {}), lat: f.geometry.coordinates[1], lon: f.geometry.coordinates[0] }));
+    if (searchMemo.size > 200) searchMemo.clear();
+    searchMemo.set(url, out);
+    return out;
+  } catch {
+    return [];
+  }
+}
+
+/** A TikTok video's caption (TikTok's public oEmbed), or null. */
+export async function tiktokCaption(url) {
+  try {
+    const res = await fetch(`https://www.tiktok.com/oembed?url=${encodeURIComponent(url)}`);
+    if (!res.ok) return null;
+    const data = await res.json();
+    return typeof data.title === 'string' ? data.title : null;
+  } catch {
     return null;
   }
 }

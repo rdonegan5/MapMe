@@ -55,3 +55,14 @@ test('links pasted into a stop row', async () => {
   assert.deepEqual(placeFromLink('https://www.bing.com/maps?where1=1600%20Pennsylvania%20Ave%2C%20Washington'), { text: '1600 Pennsylvania Ave, Washington' });
   assert.deepEqual(placeFromLink('https://www.bing.com/maps?cp=47.6~-122.3&lvl=11'), { error: 'unknown' });
 });
+
+test('places named in video captions', async () => {
+  const { placeFromCaption, socialSource } = await import('../src/sharein.js');
+  assert.equal(placeFromCaption('Best tacos in town 🌮🔥\n📍 Joe\'s Taqueria, Austin TX #food #austin'), "Joe's Taqueria, Austin TX");
+  assert.equal(placeFromCaption('pizza night 📍Lucali, Brooklyn 🍕 #nyc'), 'Lucali, Brooklyn');
+  assert.equal(placeFromCaption('omg the view #travel @someone'), null);
+  assert.equal(placeFromCaption('come by 1234 Main St, Austin, TX #tacos'), 'come by 1234 Main St, Austin, TX');
+  assert.equal(socialSource('https://vm.tiktok.com/ZM123/'), 'tiktok');
+  assert.equal(socialSource('https://www.instagram.com/reel/abc/'), 'instagram');
+  assert.equal(socialSource('https://maps.apple.com/?q=x'), null);
+});

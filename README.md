@@ -12,12 +12,15 @@ Licensed under the GNU GPL v3 or later (see `LICENSE`).
 
 - Full-screen map with a floating card (computer) or a bottom sheet you can drag (phone).
 - Paste a map link as a destination (Google Maps, Apple Maps, Waze, Bing, OpenStreetMap or `geo:`): MapMe uses the place's name and exact pin. Short links like maps.app.goo.gl can't be read by a website; open them and copy the full link instead.
-- One row per destination: drag the handle (or use arrow keys) to reorder, paste several lines into a row, or use "Paste a list". Rows show their route number after solving.
+- Search for places with suggestions as you type (Photon by komoot, nearby places first), or paste addresses, map links or a whole list.
+- Trips start from your location (you can turn this off in Settings).
+- Tap a destination to star it: one star is the Start, a second is the End. Swipe a starred stop to swap Start and End, or to turn a single Start into a Round trip. Hold a stop to edit it, drag to reorder.
+- iPhone: an Apple Shortcut (steps in Settings) puts "Map It" in the Share menu; the Paste button adds whatever you copied. TikTok links: the caption is read when it names the place (TikTok and Instagram don't share locations).
 - Simple map by default: OpenFreeMap "liberty" vector tiles repainted with a dim, easy-on-the-eyes stone palette (and a dark palette in dark mode), or the detailed map with one tap. Switching crossfades and keeps the route. Smooth zooming (MapLibre GL).
 - Pins that land on top of each other fan out, so no stop looks skipped. On phones the sheet slides all the way down to show the map.
 - Installable web app. On Android, once installed, MapMe appears in the Share menu of Google Maps and other apps: sharing a place adds it as a stop (Google/Apple Maps links, `geo:` links, OpenStreetMap links, or text with an address). iPhones don't support receiving shares from websites.
 - Routing results are cached in the browser for 3 hours (travel times in a stop-order-independent form), so revisiting or reordering a route is instant.
-- Car, bike or walking routes; start at the first stop, start and end at fixed stops, round trip, or any order.
+- Car, bike or walking routes.
 - Departure time and time spent at each stop (one value for all, or per stop), giving arrival and finish times.
 - Share link: the whole trip (stops, pins, options) is kept in the URL `#fragment`, so you can bookmark or send it.
   The fragment is never sent to any server.
@@ -60,7 +63,8 @@ key for everyone or a self-hosted router.
 |---|---|
 | `index.html`, `style.css`, `favicon.svg` | page |
 | `manifest.webmanifest`, `sw.js`, `icons/` | installable app and share target (icons drawn by `scripts/make-icons.mjs`) |
-| `src/sharein.js` | turns a shared link or text into a stop |
+| `src/sharein.js` | turns a shared link, text or caption into a stop |
+| `src/stars.js` | starred stops → start, end or round trip |
 | `src/app.js` | UI, map, state, share links |
 | `src/api.js` | Nominatim, OSRM/FOSSGIS and OpenRouteService calls, per-service rate limit |
 | `src/geo.js` | distances, fallback matrix, ambiguity handling, Google Maps links, formatting |

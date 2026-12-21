@@ -1,13 +1,14 @@
 // UI: stops, options, geocoding, travel times, solving, map, results, sharing.
 /* global maplibregl */
-import { solveRoute } from './solver.js?v=202612210549';
-import { geocode, travelMatrix, routeLine, providerName } from './api.js?v=202612210549';
-import { parseLatLon, googleMapsLinks, formatDuration, formatDistance, pickByProximity, outliers, boundingBox, MODE_SPEED_KMH } from './geo.js?v=202612210549';
-import { buildSchedule, parseClock, formatClock } from './schedule.js?v=202612210549';
-import { encodeState, decodeState } from './share.js?v=202612210549';
-import { makeCache, canonicalOrder } from './cache.js?v=202612210549';
-import { LIBERTY_URL, detailedStyle, simpleStyle } from './mapstyle.js?v=202612210549';
-import { parseShared, placeFromLink, isLink } from './sharein.js?v=202612210549';
+import { solveRoute } from './solver.js?v=202612210825';
+import { geocode, travelMatrix, routeLine, providerName, searchPlaces, tiktokCaption } from './api.js?v=202612210825';
+import { parseLatLon, googleMapsLinks, formatDuration, formatDistance, pickByProximity, outliers, boundingBox, MODE_SPEED_KMH } from './geo.js?v=202612210825';
+import { buildSchedule, parseClock, formatClock } from './schedule.js?v=202612210825';
+import { encodeState, decodeState } from './share.js?v=202612210825';
+import { makeCache, canonicalOrder } from './cache.js?v=202612210825';
+import { LIBERTY_URL, detailedStyle, simpleStyle } from './mapstyle.js?v=202612210825';
+import { parseShared, placeFromLink, isLink, placeFromCaption, socialSource } from './sharein.js?v=202612210825';
+import { emptyStars, toggleStar, swipe, roles, solveOptions, shapeName, fromShape, keepExisting, rename } from './stars.js?v=202612210825';
 
 const MAX_STOPS = 40; // be gentle with the shared free services
 const TEXT_KEY = 'mapme:last-input';
@@ -15,14 +16,12 @@ const PREFS_KEY = 'mapme:prefs:v1';
 const ORS_KEY = 'mapme:orskey';
 const MODE_WORD = { car: 'driving', bike: 'cycling', foot: 'walking' };
 const GMAPS_MODE = { car: 'driving', bike: 'bicycling', foot: 'walking' };
-const SHAPE_WORD = { start: 'From the first stop', startEnd: 'First to last stop', loop: 'Round trip', free: 'Any start and end' };
 
 const $ = (id) => document.getElementById(id);
 const els = Object.fromEntries(
-  ['panel', 'grip', 'rows', 'pastetoggle', 'clearall', 'pastebox', 'pastearea', 'pasteadd', 'pastecancel', 'tripopts', 'optsummary', 'depart', 'dwell', 'go', 'example', 'status', 'result', 'totaltime', 'totalsub', 'list', 'actions', 'units', 'orskey', 'clearcache'].map((id) => [id, $(id)]),
+  ['panel', 'grip', 'rows', 'pastetoggle', 'clearall', 'pastebox', 'pastearea', 'pasteadd', 'pastecancel', 'tripopts', 'optsummary', 'depart', 'dwell', 'go', 'example', 'search', 'suggestions', 'rowhint', 'pasteclip', 'uselocation', 'status', 'result', 'totaltime', 'totalsub', 'list', 'actions', 'units', 'orskey', 'clearcache'].map((id) => [id, $(id)]),
 );
 const modeButtons = [...document.querySelectorAll('.modes button')];
-const shapeInputs = [...document.querySelectorAll('input[name="shape"]')];
 const phoneQuery = matchMedia('(max-width: 760px)');
 const darkQuery = matchMedia('(prefers-color-scheme: dark)');
 
@@ -73,8 +72,6 @@ function setStatus(text, kind = '') {
   els.status.textContent = text;
   els.status.className = kind;
 }
-const shape = () => shapeInputs.find((i) => i.checked)?.value || 'start';
-const setShape = (v) => shapeInputs.forEach((i) => (i.checked = i.value === v));
 const orsKey = () => els.orskey.value.trim();
 const globalDwell = () => Math.max(0, Number(els.dwell.value) || 0);
 const dwellFor = (text) => dwellByText.get(text) ?? globalDwell();
@@ -82,19 +79,6 @@ const clock = (dep, s) => formatClock(dep, s, { hour12 });
 const sameSpot = (a, b) => Math.abs(a.lat - b.lat) < 1e-5 && Math.abs(a.lon - b.lon) < 1e-5;
 const cssVar = (name, fallback) => getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback;
 const round = (x, f) => Math.round(x * f) / f;
-
-function shapeOptions(n) {
-  switch (shape()) {
-    case 'startEnd':
-      return { start: 0, end: n - 1 };
-    case 'loop':
-      return { start: 0, roundTrip: true };
-    case 'free':
-      return {};
-    default:
-      return { start: 0 };
-  }
-}
 
 // ---------- Map (MapLibre: smooth zoom; "simple" and "detailed" styles both from OpenFreeMap) ----------
 let map = null;
@@ -344,119 +328,240 @@ function initSheet() {
   addEventListener('resize', () => phoneQuery.matches && setSheet(els.panel.dataset.sheet || 'half'));
 }
 
-// ---------- Stop rows ----------
-const GRIP_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="6" r="1.6"/><circle cx="15" cy="6" r="1.6"/><circle cx="9" cy="12" r="1.6"/><circle cx="15" cy="12" r="1.6"/><circle cx="9" cy="18" r="1.6"/><circle cx="15" cy="18" r="1.6"/></svg>';
-const rowInputs = () => [...els.rows.querySelectorAll('input')];
-const texts = () => rowInputs().map((i) => i.value.trim()).filter(Boolean);
+// ---------- Stops: tap to star, swipe a star for Start/End/Round trip, hold to edit, drag to reorder ----------
+let starState = emptyStars();
+const STARS_KEY = 'mapme:last-stars';
+const MY_LOC = 'My location';
+const stopRows = () => [...els.rows.children];
+const texts = () => stopRows().map((li) => li.dataset.text);
+const ROLE_WORD = { start: 'Start', end: 'End', loop: 'Round trip' };
+const STAR_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2.8 2.8 5.8 6.3.9-4.6 4.4 1.1 6.3L12 17.2l-5.6 3 1.1-6.3-4.6-4.4 6.3-.9z"/></svg>';
 
 let rerunTimer = 0;
-/** After the user reorders stops: re-solve (instant, the travel times are cached) if a route is showing. */
+/** After the user reorders stops or changes stars: re-solve (instant, travel times are cached) if a route is showing. */
 function orderChanged() {
   rowsChanged();
   clearTimeout(rerunTimer);
   if (current) rerunTimer = setTimeout(run, 250);
 }
+function setStars(next) {
+  starState = keepExisting(next, texts());
+  orderChanged();
+}
 
-function makeRow(text = '') {
-  const handle = el('button', { type: 'button', className: 'handle', title: 'Drag to reorder', innerHTML: GRIP_SVG });
-  handle.setAttribute('aria-label', 'Move stop (arrow keys)');
-  const input = el('input', { type: 'text', value: text, placeholder: 'Add a destination', autocomplete: 'off', spellcheck: false, enterKeyHint: 'next' });
-  input.setAttribute('aria-label', 'Destination');
+function makeRow(text) {
+  const name = el('span', { className: 'name', textContent: text, title: text });
   const remove = el('button', { type: 'button', className: 'remove', textContent: '×', title: 'Remove' });
-  remove.setAttribute('aria-label', 'Remove this destination');
-  const li = el('li', { className: text ? '' : 'new' }, handle, el('span', { className: 'badge', ariaHidden: 'true' }), input, remove);
+  remove.setAttribute('aria-label', `Remove ${text}`);
+  const li = el('li', { className: 'stop', tabIndex: 0 }, el('span', { className: 'star', innerHTML: STAR_SVG }), name, el('span', { className: 'role' }), remove);
+  li.dataset.text = text;
 
-  remove.addEventListener('click', () => {
-    const next = li.nextElementSibling?.querySelector('input');
+  remove.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const next = li.nextElementSibling || li.previousElementSibling;
     li.remove();
-    ensureTrailingRow();
-    orderChanged();
-    next?.focus();
-  });
-  input.addEventListener('input', (e) => {
-    if (e.inputType === 'insertFromPaste') readLinkInRow(input);
-    li.classList.toggle('new', !input.value.trim());
-    ensureTrailingRow();
-    rowsChanged();
-  });
-  input.addEventListener('keydown', (e) => {
-    if (e.key !== 'Enter') return;
-    e.preventDefault();
-    if (e.ctrlKey || e.metaKey) return run();
-    const next = li.nextElementSibling?.querySelector('input');
-    if (next) next.focus();
-    else run();
-  });
-  input.addEventListener('change', () => {
-    if (readLinkInRow(input)) rowsChanged();
-  });
-  input.addEventListener('paste', (e) => {
-    const t = e.clipboardData?.getData('text') || '';
-    if (!t.includes('\n')) return;
-    e.preventDefault();
-    insertLines(t.split(/\r?\n/), li);
+    setStars(starState);
+    (next || els.search).focus();
   });
 
-  // Reorder: arrow keys on the handle…
-  handle.addEventListener('keydown', (e) => {
-    if (li.classList.contains('new')) return;
-    if (e.key === 'ArrowUp' && li.previousElementSibling) {
-      li.previousElementSibling.before(li);
-    } else if (e.key === 'ArrowDown' && li.nextElementSibling && !li.nextElementSibling.classList.contains('new')) {
-      li.nextElementSibling.after(li);
-    } else return;
+  // Keyboard: Enter/Space star · Left/Right swipe · Alt+Up/Down move · F2 or E edit · Delete remove.
+  li.addEventListener('keydown', (e) => {
+    if (e.target !== li) return;
+    if (e.key === 'Enter' || e.key === ' ') setStars(toggleStar(starState, li.dataset.text));
+    else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') swipeRow(li);
+    else if (e.altKey && e.key === 'ArrowUp' && li.previousElementSibling) li.previousElementSibling.before(li), orderChanged();
+    else if (e.altKey && e.key === 'ArrowDown' && li.nextElementSibling) li.nextElementSibling.after(li), orderChanged();
+    else if (e.key === 'ArrowUp') li.previousElementSibling?.focus();
+    else if (e.key === 'ArrowDown') li.nextElementSibling?.focus();
+    else if (e.key === 'F2' || e.key === 'e') editRow(li);
+    else if (e.key === 'Delete' || e.key === 'Backspace') remove.click();
+    else return;
     e.preventDefault();
-    handle.focus();
-    orderChanged();
+    if (document.activeElement === document.body) li.focus();
   });
-  // …or drag it (mouse, pen or touch).
-  handle.addEventListener('pointerdown', (e) => {
-    if (li.classList.contains('new') || e.button > 0) return;
-    e.preventDefault();
-    handle.setPointerCapture(e.pointerId);
-    const grab = e.clientY - li.getBoundingClientRect().top;
-    let shift = 0;
-    let changed = false;
-    li.classList.add('dragging');
-    const onMove = (ev) => {
-      let prev = li.previousElementSibling;
-      while (prev && ev.clientY < prev.getBoundingClientRect().top + prev.offsetHeight / 2) {
-        prev.before(li);
-        changed = true;
-        prev = li.previousElementSibling;
-      }
-      let next = li.nextElementSibling;
-      while (next && !next.classList.contains('new') && ev.clientY > next.getBoundingClientRect().top + next.offsetHeight / 2) {
-        next.after(li);
-        changed = true;
-        next = li.nextElementSibling;
-      }
-      const naturalTop = li.getBoundingClientRect().top - shift;
-      shift = ev.clientY - grab - naturalTop;
-      li.style.transform = `translateY(${shift}px)`;
-    };
-    const onUp = () => {
-      handle.removeEventListener('pointermove', onMove);
-      handle.removeEventListener('pointerup', onUp);
-      handle.removeEventListener('pointercancel', onUp);
-      li.classList.remove('dragging');
-      li.style.transform = '';
-      if (changed) orderChanged();
-    };
-    handle.addEventListener('pointermove', onMove);
-    handle.addEventListener('pointerup', onUp);
-    handle.addEventListener('pointercancel', onUp);
+  li.addEventListener('dblclick', (e) => {
+    if (!e.target.closest('.remove, input')) editRow(li);
   });
+  li.addEventListener('pointerdown', (e) => startGesture(e, li));
   return li;
 }
-function ensureTrailingRow() {
-  const last = els.rows.lastElementChild;
-  if (!last || last.querySelector('input').value.trim()) els.rows.append(makeRow());
-  const rows = [...els.rows.children];
-  for (let i = rows.length - 2; i >= 0; i--) {
-    if (!rows[i].querySelector('input').value.trim() && !rows[i + 1].querySelector('input').value.trim() && document.activeElement !== rows[i].querySelector('input')) rows[i].remove();
+
+function swipeRow(li) {
+  const text = li.dataset.text;
+  if (!starState.stars.includes(text)) {
+    setStatus('Tap a stop to star it first: one star is the start, two are the start and the end.');
+    return;
   }
+  setStars(swipe(starState, text));
+  li.classList.remove('swiped');
+  void li.offsetWidth; // restart the little pop animation
+  li.classList.add('swiped');
 }
+
+// One gesture handler for mouse, pen and touch.
+//   quick tap → star · hold still (0.45 s) and let go → edit · hold then move, or mouse-drag → reorder
+//   sideways flick → swipe · vertical touch move without holding → the panel scrolls as usual
+let gesture = null;
+const HOLD_MS = 450;
+function startGesture(e, li) {
+  if (e.button > 0 || e.target.closest('.remove, input') || li.classList.contains('editing')) return;
+  try {
+    li.setPointerCapture(e.pointerId);
+  } catch {
+    /* pointer already gone */
+  }
+  const g = { li, id: e.pointerId, x0: e.clientX, y0: e.clientY, touch: e.pointerType !== 'mouse', state: 'pending', changed: false, shift: 0 };
+  g.grab = e.clientY - li.getBoundingClientRect().top;
+  g.timer = setTimeout(() => {
+    if (g.state !== 'pending') return;
+    g.state = 'held';
+    li.classList.add('held');
+    navigator.vibrate?.(12);
+  }, HOLD_MS);
+  gesture = g;
+  const move = (ev) => {
+    const dx = ev.clientX - g.x0;
+    const dy = ev.clientY - g.y0;
+    if (g.state === 'pending') {
+      if (Math.abs(dx) > 12 && Math.abs(dx) > Math.abs(dy) * 1.3) g.state = 'swipe';
+      else if (Math.abs(dy) > 6) {
+        if (g.touch) return end(null, true); // a scroll, not ours
+        g.state = 'drag';
+      } else return;
+      clearTimeout(g.timer);
+      if (g.state === 'drag') li.classList.add('dragging');
+    }
+    if (g.state === 'held' && Math.hypot(dx, dy) > 6) {
+      g.state = 'drag';
+      li.classList.add('dragging');
+    }
+    if (g.state === 'swipe') {
+      li.style.transform = `translateX(${Math.max(-90, Math.min(90, dx))}px)`;
+      li.classList.toggle('swipe-ready', Math.abs(dx) > 60);
+    } else if (g.state === 'drag') {
+      dragTo(g, ev.clientY);
+    }
+  };
+  const end = (ev, cancelled = false) => {
+    li.removeEventListener('pointermove', move);
+    li.removeEventListener('pointerup', end);
+    li.removeEventListener('pointercancel', cancel);
+    clearTimeout(g.timer);
+    li.classList.remove('held', 'dragging', 'swipe-ready');
+    li.style.transform = '';
+    gesture = null;
+    if (cancelled) return;
+    const dx = ev ? ev.clientX - g.x0 : 0;
+    if (g.state === 'pending') setStars(toggleStar(starState, li.dataset.text));
+    else if (g.state === 'held') editRow(li);
+    else if (g.state === 'swipe' && Math.abs(dx) > 60) swipeRow(li);
+    else if (g.state === 'drag' && g.changed) orderChanged();
+  };
+  const cancel = () => end(null, true);
+  li.addEventListener('pointermove', move);
+  li.addEventListener('pointerup', end);
+  li.addEventListener('pointercancel', cancel);
+}
+function dragTo(g, y) {
+  const { li } = g;
+  let prev = li.previousElementSibling;
+  while (prev && y < prev.getBoundingClientRect().top + prev.offsetHeight / 2) {
+    prev.before(li);
+    g.changed = true;
+    prev = li.previousElementSibling;
+  }
+  let next = li.nextElementSibling;
+  while (next && y > next.getBoundingClientRect().top + next.offsetHeight / 2) {
+    next.after(li);
+    g.changed = true;
+    next = li.nextElementSibling;
+  }
+  const naturalTop = li.getBoundingClientRect().top - g.shift;
+  g.shift = y - g.grab - naturalTop;
+  li.style.transform = `translateY(${g.shift}px)`;
+}
+// Once a row is held, swiped or dragged, the finger moves it instead of scrolling the panel.
+els.rows.addEventListener(
+  'touchmove',
+  (e) => {
+    if (gesture && gesture.state !== 'pending' && e.cancelable) e.preventDefault();
+  },
+  { passive: false },
+);
+
+function editRow(li) {
+  if (li.classList.contains('editing')) return;
+  const old = li.dataset.text;
+  const name = li.querySelector('.name');
+  const input = el('input', { type: 'text', value: old, autocomplete: 'off', spellcheck: false, enterKeyHint: 'done' });
+  input.setAttribute('aria-label', 'Edit destination');
+  li.classList.add('editing');
+  name.replaceWith(input);
+  input.focus();
+  input.select();
+  let done = false;
+  const finish = (save) => {
+    if (done) return;
+    done = true;
+    let text = input.value.trim();
+    if (save && text && text !== old) {
+      const stop = stopFromText(text);
+      if (stop.error) setStatus(LINK_HELP[stop.error], 'warn');
+      else text = stop.text;
+      if (texts().includes(text)) text = old; // already in the list
+    } else text = old;
+    li.classList.remove('editing');
+    input.replaceWith(name);
+    if (text !== old) {
+      li.dataset.text = text;
+      name.textContent = name.title = text;
+      li.querySelector('.remove').setAttribute('aria-label', `Remove ${text}`);
+      if (dwellByText.has(old)) dwellByText.set(text, dwellByText.get(old)), dwellByText.delete(old);
+      choices.delete(old);
+      setStars(rename(starState, old, text));
+    }
+    li.focus();
+  };
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') finish(true);
+    else if (e.key === 'Escape') finish(false);
+    else return;
+    e.preventDefault();
+  });
+  input.addEventListener('blur', () => finish(true));
+}
+
+/** Add stops (links and coordinates are read), skipping ones already in the list. */
+function addStops(list, { star = false, atTop = false } = {}) {
+  const have = new Set(texts());
+  const added = [];
+  for (const raw of list) {
+    const t = raw.trim();
+    if (!t) continue;
+    const stop = stopFromText(t);
+    if (stop.error) {
+      setStatus(LINK_HELP[stop.error], 'warn');
+      continue;
+    }
+    if (have.has(stop.text)) continue;
+    have.add(stop.text);
+    added.push(stop.text);
+  }
+  const rows = added.map(makeRow);
+  if (atTop) els.rows.prepend(...rows);
+  else els.rows.append(...rows);
+  if (star && added[0] && !starState.stars.length) starState = toggleStar(starState, added[0]);
+  rowsChanged();
+  return added;
+}
+function setRows(list, stars = emptyStars()) {
+  els.rows.replaceChildren();
+  starState = emptyStars();
+  addStops(list);
+  starState = keepExisting(stars, texts());
+  rowsChanged();
+}
+
 // ---------- Map links as stops ----------
 const LINK_HELP = {
   short:
@@ -471,78 +576,115 @@ function stopFromText(text) {
   if (place.lat !== undefined) overrides.set(place.text, { lat: place.lat, lon: place.lon, label: place.text, moved: false });
   return { text: place.text };
 }
-/** Swap a link in a row for the place it names. Returns true when the row changed. */
-function readLinkInRow(input) {
-  const before = input.value.trim();
-  if (!isLink(before)) return false;
-  const stop = stopFromText(before);
-  if (stop.error) {
-    setStatus(LINK_HELP[stop.error], 'warn');
-    return false;
-  }
-  input.value = stop.text;
-  setStatus(`Read the link: ${stop.text}`);
-  return true;
-}
 
-function setRows(list) {
-  list = list.map((t) => stopFromText(t.trim()).text);
-  els.rows.replaceChildren(...list.map((t) => makeRow(t)));
-  ensureTrailingRow();
-  rowsChanged();
-}
-function insertLines(lines, atRow) {
-  const clean = lines.map((l) => stopFromText(l.trim()).text).filter(Boolean);
-  if (!clean.length) return;
-  const input = atRow?.querySelector('input');
-  if (input && !input.value.trim()) {
-    input.value = clean.shift();
-    atRow.classList.remove('new');
+/** Star and Start/End/Round trip labels on the rows. */
+function updateRoles() {
+  const r = roles(starState);
+  for (const li of stopRows()) {
+    const role = r.get(li.dataset.text) || '';
+    li.classList.toggle('starred', starState.stars.includes(li.dataset.text));
+    li.dataset.role = role;
+    li.querySelector('.role').textContent = ROLE_WORD[role] || '';
+    li.setAttribute('aria-label', `${li.dataset.text}${role ? `, ${ROLE_WORD[role]}` : ''}. Tap to ${starState.stars.includes(li.dataset.text) ? 'unstar' : 'star'}, hold to edit.`);
   }
-  let after = atRow;
-  for (const t of clean) {
-    const row = makeRow(t);
-    if (after) after.after(row);
-    else els.rows.append(row);
-    after = row;
-  }
-  ensureTrailingRow();
-  rowsChanged();
-}
-/** Badges: hollow rings before solving (green/red ring for a fixed start/end), route numbers after. */
-function updateBadges() {
-  const filled = [...els.rows.children].filter((li) => li.querySelector('input').value.trim());
-  const solved = current && filled.length === current.stops.length && filled.every((li, i) => li.querySelector('input').value.trim() === current.stops[i].text);
-  const s = shape();
-  filled.forEach((li, i) => {
-    const badge = li.querySelector('.badge');
-    const isStart = s !== 'free' && i === 0;
-    const isEnd = s === 'startEnd' && i === filled.length - 1 && filled.length > 1;
-    badge.className = `badge${isStart ? ' start' : ''}${isEnd ? ' end' : ''}`;
-    badge.textContent = '';
-    if (solved) {
-      const pos = current.order.indexOf(i);
-      badge.classList.add('numbered');
-      if (pos === current.order.length - 1 && !current.roundTrip) badge.classList.add('end');
-      if (pos === 0) badge.classList.add('start');
-      badge.textContent = String(pos + 1);
-    }
-    badge.title = isStart ? 'Start' : isEnd ? 'End' : '';
-  });
-  const empty = els.rows.lastElementChild?.querySelector('.badge');
-  if (empty) {
-    empty.className = 'badge';
-    empty.textContent = '';
-  }
+  els.rowhint.hidden = !stopRows().length;
+  els.rowhint.textContent = !starState.stars.length
+    ? 'Tap a stop to make it the start. Hold to edit, drag to reorder.'
+    : starState.stars.length === 1
+      ? 'Tap another stop to make it the end, or swipe the start for a round trip.'
+      : 'Swipe the start or end to swap them. Tap a star to remove it.';
 }
 function rowsChanged() {
-  updateBadges();
+  starState = keepExisting(starState, texts());
+  updateRoles();
   try {
     storage?.setItem(TEXT_KEY, texts().join('\n'));
+    storage?.setItem(STARS_KEY, JSON.stringify(starState));
   } catch {
     /* storage full */
   }
 }
+
+// ---------- Search (Photon, suggestions as you type) ----------
+let searchTimer = 0;
+let searchAbort = null;
+let suggestions = [];
+let activeSuggestion = -1;
+let myPosition = null; // {lat, lon} once the browser shares it
+function searchNear() {
+  if (myPosition) return myPosition;
+  if (map) {
+    const c = map.getCenter();
+    if (map.getZoom() > 5) return { lat: c.lat, lon: c.lng };
+  }
+  return null;
+}
+function showSuggestions(list) {
+  suggestions = list;
+  activeSuggestion = -1;
+  els.suggestions.replaceChildren(
+    ...list.map((s, i) => {
+      const li = el('li', { role: 'option', id: `sugg-${i}` }, el('span', { className: 'title', textContent: s.title }), s.detail ? el('span', { className: 'detail', textContent: s.detail }) : null);
+      li.addEventListener('pointerdown', (e) => e.preventDefault()); // keep focus in the box
+      li.addEventListener('click', () => pickSuggestion(i));
+      return li;
+    }),
+  );
+  els.suggestions.hidden = !list.length;
+  els.search.setAttribute('aria-expanded', String(!!list.length));
+}
+function highlight(i) {
+  activeSuggestion = i;
+  [...els.suggestions.children].forEach((li, k) => li.setAttribute('aria-selected', String(k === i)));
+  if (i >= 0) els.search.setAttribute('aria-activedescendant', `sugg-${i}`);
+  else els.search.removeAttribute('aria-activedescendant');
+}
+function pickSuggestion(i) {
+  const s = suggestions[i];
+  if (!s) return;
+  let text = s.detail ? `${s.title}, ${s.detail}` : s.title;
+  overrides.set(text, { lat: s.lat, lon: s.lon, label: text, moved: false });
+  if (addStops([text]).length) setStatus('');
+  els.search.value = '';
+  showSuggestions([]);
+  els.search.focus();
+  if (current) orderChanged();
+}
+els.search.addEventListener('input', () => {
+  const q = els.search.value.trim();
+  clearTimeout(searchTimer);
+  searchAbort?.abort();
+  if (q.length < 3 || isLink(q)) return showSuggestions([]);
+  searchTimer = setTimeout(async () => {
+    searchAbort = new AbortController();
+    const list = await searchPlaces(q, { near: searchNear(), signal: searchAbort.signal });
+    if (els.search.value.trim() === q) showSuggestions(list);
+  }, 300);
+});
+els.search.addEventListener('keydown', (e) => {
+  if (e.key === 'ArrowDown' && suggestions.length) highlight((activeSuggestion + 1) % suggestions.length);
+  else if (e.key === 'ArrowUp' && suggestions.length) highlight(activeSuggestion <= 0 ? suggestions.length - 1 : activeSuggestion - 1);
+  else if (e.key === 'Escape') showSuggestions([]);
+  else if (e.key === 'Enter') {
+    if (e.ctrlKey || e.metaKey) return run();
+    const q = els.search.value.trim();
+    if (activeSuggestion >= 0) pickSuggestion(activeSuggestion);
+    else if (q) {
+      // Typed text as it is (looked up when mapping), or a link.
+      addStops([q]);
+      els.search.value = '';
+      showSuggestions([]);
+    } else if (texts().length >= 2) run();
+  } else return;
+  e.preventDefault();
+});
+els.search.addEventListener('paste', (e) => {
+  const t = e.clipboardData?.getData('text') || '';
+  if (!t.includes('\n') && !isLink(t)) return;
+  e.preventDefault();
+  addStops(t.split(/\r?\n/));
+});
+els.search.addEventListener('blur', () => setTimeout(() => showSuggestions([]), 150));
 
 // ---------- Options ----------
 function setMode(m) {
@@ -550,15 +692,15 @@ function setMode(m) {
   modeButtons.forEach((b) => b.setAttribute('aria-checked', String(b.dataset.mode === m)));
 }
 function updateOptSummary() {
-  const parts = [SHAPE_WORD[shape()]];
+  const parts = [];
   const dep = parseClock(els.depart.value);
   if (dep !== null) parts.push(`leave ${clock(dep, 0)}`);
   if (globalDwell()) parts.push(`${globalDwell()} min per stop`);
-  els.optsummary.textContent = parts.join(' · ');
+  els.optsummary.textContent = parts.join(' · ') || 'Leave time, time at stops';
 }
 function savePrefs() {
   try {
-    storage?.setItem(PREFS_KEY, JSON.stringify({ mode, units: els.units.value, dwell: els.dwell.value, shape: shape(), mapStyle }));
+    storage?.setItem(PREFS_KEY, JSON.stringify({ mode, units: els.units.value, dwell: els.dwell.value, mapStyle, useLocation: els.uselocation.checked }));
   } catch {
     /* storage full */
   }
@@ -567,15 +709,19 @@ function applyOptions(o) {
   if (o.mode && MODE_WORD[o.mode]) setMode(o.mode);
   if (o.units) els.units.value = o.units;
   if (o.dwell != null && o.dwell !== '') els.dwell.value = o.dwell;
-  if (o.shape) setShape(o.shape);
+  if (typeof o.useLocation === 'boolean') els.uselocation.checked = o.useLocation;
   if (o.depart) els.depart.value = o.depart;
   if (o.mapStyle === 'simple' || o.mapStyle === 'detailed') mapStyle = o.mapStyle;
 }
 function updateHash() {
   if (!current) return;
+  // Share links list the start first and the end last; the shape word says which are fixed.
+  const opts = solveOptions(starState, current.stops.map((s) => s.text));
+  const idx = current.stops.map((_, i) => i);
+  const ordered = [...(opts.start !== undefined ? [opts.start] : []), ...idx.filter((i) => i !== opts.start && i !== opts.end), ...(opts.end !== undefined ? [opts.end] : [])];
   const state = {
-    stops: current.stops.map((s) => ({ text: s.text, lat: s.lat, lon: s.lon, dwell: dwellByText.get(s.text) ?? null })),
-    shape: shape(),
+    stops: ordered.map((i) => current.stops[i]).map((s) => ({ text: s.text, lat: s.lat, lon: s.lon, dwell: dwellByText.get(s.text) ?? null })),
+    shape: shapeName(starState),
     mode,
     units: els.units.value,
     depart: els.depart.value || null,
@@ -615,7 +761,6 @@ async function getLine(points, key) {
 // ---------- Main flow ----------
 async function run() {
   clearTimeout(rerunTimer);
-  if (rowInputs().map(readLinkInRow).some(Boolean)) rowsChanged(); // links not read yet (typed, or restored)
   const list = texts();
   if (list.length < 2) return setStatus('Add at least two destinations.', 'error');
   if (list.length > MAX_STOPS) return setStatus(`Please keep it to ${MAX_STOPS} destinations or fewer.`, 'error');
@@ -632,6 +777,9 @@ async function run() {
       if (ov) {
         entries.push({ text, cands: [ov], source: ov.moved ? 'moved' : 'link' });
         continue;
+      }
+      if (text === MY_LOC) {
+        return setStatus("MapMe couldn't get your location. Allow location access for this site, or remove \"My location\".", 'error');
       }
       if (isLink(text)) {
         const stop = stopFromText(text);
@@ -680,13 +828,12 @@ async function run() {
     if (id !== runId) return;
 
     // 3. Best order.
-    const opts = shapeOptions(stops.length);
+    const opts = solveOptions(starState, list);
     const { order } = solveRoute(matrix.durations, opts);
     current = { stops, matrix, order, roundTrip: !!opts.roundTrip, mode, line: null };
     if (phoneQuery.matches && els.panel.dataset.sheet === 'full') setSheet('half');
     renderResult();
     drawMap(true);
-    updateBadges();
     updateHash();
     const scroller = els.panel.querySelector('.scroll');
     scroller.scrollTo({ top: els.result.offsetTop - scroller.offsetTop - 8, behavior: 'smooth' });
@@ -937,8 +1084,7 @@ els.pastetoggle.addEventListener('click', () => {
   if (!els.pastebox.hidden) els.pastearea.focus();
 });
 els.pasteadd.addEventListener('click', () => {
-  const filled = [...els.rows.children].filter((li) => li.querySelector('input').value.trim());
-  insertLines(els.pastearea.value.split(/\r?\n/), filled.at(-1) || null);
+  addStops(els.pastearea.value.split(/\r?\n/));
   els.pastearea.value = '';
   els.pastebox.hidden = true;
 });
@@ -956,7 +1102,7 @@ els.clearall.addEventListener('click', () => {
   els.result.hidden = true;
   setStatus('');
   history.replaceState(null, '', location.pathname);
-  els.rows.querySelector('input')?.focus();
+  els.search.focus();
 });
 modeButtons.forEach((b, i) => {
   b.addEventListener('click', () => {
@@ -974,14 +1120,6 @@ modeButtons.forEach((b, i) => {
     next.click();
   });
 });
-shapeInputs.forEach((r) =>
-  r.addEventListener('change', () => {
-    updateOptSummary();
-    updateBadges();
-    savePrefs();
-    if (current) run();
-  }),
-);
 for (const input of [els.depart, els.dwell, els.units]) {
   input.addEventListener('change', () => {
     updateOptSummary();
@@ -1036,23 +1174,89 @@ phoneQuery.addEventListener('change', () => {
   else els.panel.style.removeProperty('--sheet-h');
 });
 
-// ---------- Shared from other apps (installed web app on Android: see manifest.webmanifest) ----------
-/** A place shared into MapMe arrives as ?title=&text=&url=. Add it as a stop, then tidy the address bar. */
-function receiveShare() {
+// ---------- Shared from other apps ----------
+// Android (installed app): the Share menu opens MapMe with ?title=&text=&url= (see manifest.webmanifest).
+// iPhone: websites can't join the Share menu, so an Apple Shortcut opens the same address (see Settings),
+// or the Paste button reads what you copied.
+function takeShareParams() {
   const q = new URLSearchParams(location.search);
   if (!['title', 'text', 'url'].some((k) => q.has(k))) return null;
   history.replaceState(null, '', location.pathname + location.hash);
-  const place = parseShared({ title: q.get('title') || '', text: q.get('text') || '', url: q.get('url') || '' });
-  if (phoneQuery.matches) setSheet('half');
-  if (!place) {
-    return { kind: 'warn', message: "That share didn't include a place we can read. Copy the place's address and paste it into a stop instead." };
-  }
-  if (place.lat !== undefined) overrides.set(place.text, { lat: place.lat, lon: place.lon, label: place.text, moved: false });
-  const list = texts();
-  if (!list.includes(place.text)) setRows([...list, place.text]);
-  const n = texts().length;
-  return { kind: '', message: `Added "${place.text}".${n >= 2 ? ' Tap Map It! when your stops are ready.' : ' Add another stop, then tap Map It!'}` };
+  return { title: q.get('title') || '', text: q.get('text') || '', url: q.get('url') || '' };
 }
+const addedMessage = (text, from = '') =>
+  `Added "${text}"${from}.${texts().length >= 2 ? ' Tap Map It! when your stops are ready.' : ' Add another stop, then tap Map It!'}`;
+/** Turn a share (or the clipboard) into a stop. Resolves to the message to show. */
+async function addFromShared({ title = '', text = '', url = '' }) {
+  if (phoneQuery.matches && els.panel.dataset.sheet === 'mini') setSheet('half');
+  const place = parseShared({ title, text, url });
+  if (place) {
+    if (place.lat !== undefined) overrides.set(place.text, { lat: place.lat, lon: place.lon, label: place.text, moved: false });
+    addStops([place.text]);
+    return { kind: '', message: addedMessage(place.text) };
+  }
+  const all = [title, text, url].join('\n');
+  const social = socialSource(all);
+  if (social === 'tiktok') {
+    // TikTok shares carry only the video link; its caption often names the place ("📍 Joe's Pizza, NYC").
+    setStatus('Reading the TikTok caption…');
+    const link = /https?:\/\/[^\s]*tiktok\.com\/[^\s]*/i.exec(all)?.[0];
+    const caption = link ? await tiktokCaption(link) : null;
+    const named = caption ? placeFromCaption(caption) : null;
+    if (named) {
+      addStops([named]);
+      return { kind: '', message: addedMessage(named, ' from the TikTok caption') + ' Check the place after mapping.' };
+    }
+    return { kind: 'warn', message: "TikTok doesn't share a video's location with other apps, and this caption doesn't name a place. Tap the location tag in TikTok, copy the place's name, and search for it here." };
+  }
+  if (social === 'instagram') {
+    return { kind: 'warn', message: "Instagram doesn't share locations with other apps. Tap the location in the post, copy the place's name, and search for it here." };
+  }
+  return { kind: 'warn', message: "That didn't include a place MapMe can read. Copy the place's address or a map link and paste it here." };
+}
+els.pasteclip.addEventListener('click', async () => {
+  let clip = '';
+  try {
+    clip = await navigator.clipboard.readText();
+  } catch {
+    return setStatus("This browser didn't let MapMe read what you copied. Tap the search box, then Paste.", 'warn');
+  }
+  if (!clip.trim()) return setStatus('Nothing is copied yet. Copy a place, an address or a map link first.', 'warn');
+  const r = await addFromShared({ text: clip });
+  setStatus(r.message, r.kind);
+});
+
+$('shortcuturl').textContent = `${location.origin}${location.pathname}?text=`;
+
+// ---------- Your location: the trip starts where you are ----------
+let meMarker = null;
+function locateMe({ addStop }) {
+  if (!navigator.geolocation) return;
+  navigator.geolocation.getCurrentPosition(
+    (pos) => {
+      myPosition = { lat: pos.coords.latitude, lon: pos.coords.longitude };
+      overrides.set(MY_LOC, { ...myPosition, label: 'Your location', moved: false });
+      if (addStop && !texts().includes(MY_LOC)) addStops([MY_LOC], { atTop: true });
+      if (addStop && !starState.stars.length && texts().includes(MY_LOC)) {
+        starState = toggleStar(starState, MY_LOC);
+        rowsChanged();
+      }
+      if (map) {
+        meMarker ??= new maplibregl.Marker({ element: el('div', { className: 'me-dot', title: 'You are here' }) });
+        meMarker.setLngLat([myPosition.lon, myPosition.lat]).addTo(map);
+        if (!current) map.easeTo({ center: [myPosition.lon, myPosition.lat], zoom: 12, duration: 900 });
+      }
+    },
+    () => {
+      /* no permission or no fix: carry on without it */
+    },
+    { enableHighAccuracy: false, timeout: 15000, maximumAge: 5 * 60e3 },
+  );
+}
+els.uselocation.addEventListener('change', () => {
+  savePrefs();
+  if (els.uselocation.checked) locateMe({ addStop: true });
+});
 
 // Installable app: a service worker (offline start page) and an "Install app" button where browsers offer one.
 if ('serviceWorker' in navigator && location.protocol === 'https:') {
@@ -1077,33 +1281,43 @@ addEventListener('appinstalled', () => (installBtn.hidden = true));
 // ---------- Start-up ----------
 (async function init() {
   let saved = '';
+  let savedStars = emptyStars();
   try {
     applyOptions(JSON.parse(storage?.getItem(PREFS_KEY) || '{}'));
     els.orskey.value = storage?.getItem(ORS_KEY) || '';
     saved = storage?.getItem(TEXT_KEY) || '';
+    const st = JSON.parse(storage?.getItem(STARS_KEY) || 'null');
+    if (st && Array.isArray(st.stars)) savedStars = { stars: st.stars.filter((t) => typeof t === 'string').slice(0, 2), loop: !!st.loop };
   } catch {
     /* storage unavailable or corrupt */
   }
   initSheet();
   const shared = location.hash.length > 1 ? decodeState(location.hash) : null;
-  if (shared && shared.stops.length) {
+  const sharedTrip = !!(shared && shared.stops.length);
+  if (sharedTrip) {
     applyOptions(shared);
     if (shared.dwell === null) els.dwell.value = '0';
     for (const s of shared.stops) {
       if (s.lat !== null) overrides.set(s.text, { lat: s.lat, lon: s.lon, label: s.text, moved: false });
       if (s.dwell !== null) dwellByText.set(s.text, s.dwell);
     }
-    setRows(shared.stops.map((s) => s.text));
+    const list = shared.stops.map((s) => s.text);
+    setRows(list, fromShape(shared.shape || 'start', list));
     if (phoneQuery.matches) setSheet('half');
   } else {
-    setRows(saved ? saved.split('\n') : []);
+    setRows(saved ? saved.split('\n') : [], savedStars);
     if (phoneQuery.matches) setSheet('full');
   }
-  const received = receiveShare();
+  const incoming = takeShareParams();
   updateOptSummary();
   await initMap();
-  if (received) setStatus(received.message, received.kind);
-  if (shared && shared.stops.length) {
+  // Start from where you are (asks once; a shared trip is someone else's, so it's left alone).
+  if (!sharedTrip && els.uselocation.checked) locateMe({ addStop: true });
+  if (incoming) {
+    const r = await addFromShared(incoming);
+    setStatus(r.message, r.kind);
+  }
+  if (sharedTrip) {
     if (map && !map.isStyleLoaded()) await new Promise((r) => map.once('load', r));
     run();
   }

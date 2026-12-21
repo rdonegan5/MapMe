@@ -179,3 +179,27 @@ export function parseShared({ title = '', text = '', url = '' } = {}) {
   if (!stop) return null;
   return hasCoords ? { text: stop, lat, lon } : { text: stop };
 }
+
+/**
+ * A place named in a video caption (TikTok, Reels…): a "📍 Place" line, or an address-looking line.
+ * Hashtags and mentions are dropped. Returns the text to look up, or null.
+ */
+export function placeFromCaption(caption) {
+  const lines = String(caption || '')
+    .split(/\r?\n|(?=📍)/u)
+    .map((l) => l.replace(/[#@][\p{L}\p{N}_.]+/gu, '').replace(/\s+/g, ' ').trim());
+  const pin = lines.find((l) => /^(📍|📌)/u.test(l));
+  if (pin) {
+    const place = pin.replace(/^(📍|📌)\s*[:\-–]?\s*/u, '').replace(/[\p{Extended_Pictographic}\uFE0F]+.*$/u, '').trim();
+    if (place.length >= 3) return place.slice(0, 120);
+  }
+  const addr = lines.find(looksLikeAddress);
+  return addr ? addr.slice(0, 120) : null;
+}
+
+/** Which app a link comes from, when it's one whose shares never carry a place. */
+export function socialSource(text) {
+  if (/tiktok\.com\//i.test(text)) return 'tiktok';
+  if (/instagram\.com\/|instagr\.am\//i.test(text)) return 'instagram';
+  return null;
+}
