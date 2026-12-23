@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { solveRoute, pathCost, nearestNeighbour } from '../src/solver.js';
+import { solveRoute, pathCost, nearestNeighbour, improve } from '../src/solver.js';
 import { googleMapsLinks, parseLatLon, straightLineMatrix } from '../src/geo.js';
 
 // Deterministic pseudo-random numbers so tests are repeatable.
@@ -103,6 +103,54 @@ test('tiny inputs', () => {
   assert.deepEqual(solveRoute([]).order, []);
   assert.deepEqual(solveRoute([[0]]).order, [0]);
   assert.deepEqual(solveRoute([[0, 3], [4, 0]], { start: 1 }).order, [1, 0]);
+});
+
+test('path cost handles empty, singleton, and round-trip paths', () => {
+  assert.equal(pathCost([], []), 0);
+  assert.equal(pathCost([[0]], [0], true), 0);
+  const m = [[0, 2, 7], [5, 0, 3], [11, 13, 0]];
+  assert.equal(pathCost(m, [0, 1, 2]), 5);
+  assert.equal(pathCost(m, [0, 1, 2], true), 16);
+});
+
+test('nearest neighbour reserves a distinct fixed end, including with two stops', () => {
+  const m = [[0, 8], [2, 0]];
+  assert.deepEqual(nearestNeighbour(m, 0, 1), [0, 1]);
+  assert.deepEqual(nearestNeighbour(m, 1, 0), [1, 0]);
+  assert.deepEqual(nearestNeighbour(m, 1, 1), [1, 0]);
+});
+
+test('improve preserves fixed endpoints and does not mutate its input', () => {
+  const m = [
+    [0, 20, 2, 20],
+    [20, 0, 20, 2],
+    [2, 20, 0, 20],
+    [20, 2, 20, 0],
+  ];
+  const path = [0, 1, 2, 3];
+  const copy = path.slice();
+  const improved = improve(m, path, { fixFirst: true, fixLast: true });
+  assert.deepEqual(path, copy);
+  assert.equal(improved[0], 0);
+  assert.equal(improved.at(-1), 3);
+  assert.ok(pathCost(m, improved) <= pathCost(m, path));
+});
+
+test('round trip ignores an end stop and start equal to end selects a round trip', () => {
+  const m = [
+    [0, 1, 9],
+    [9, 0, 1],
+    [1, 9, 0],
+  ];
+  const explicit = solveRoute(m, { start: 0, end: 2, roundTrip: true });
+  assert.equal(explicit.order[0], 0);
+  assert.ok(isPermutation(explicit.order, 3));
+  assert.equal(explicit.cost, pathCost(m, explicit.order, true));
+
+  const sameEndpoint = solveRoute(m, { start: 1, end: 1 });
+  assert.equal(sameEndpoint.order[0], 1);
+  assert.ok(isPermutation(sameEndpoint.order, 3));
+  assert.equal(sameEndpoint.cost, pathCost(m, sameEndpoint.order, true));
 });
 
 test('Google Maps links split long routes and share end points', () => {
