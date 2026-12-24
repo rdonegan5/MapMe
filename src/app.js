@@ -1,14 +1,15 @@
 // UI: stops, options, geocoding, travel times, solving, map, results, sharing.
 /* global maplibregl */
-import { solveRoute } from './solver.js?v=202612210855';
-import { geocode, travelMatrix, routeLine, providerName, searchPlaces, tiktokCaption } from './api.js?v=202612210855';
-import { parseLatLon, googleMapsLinks, formatDuration, formatDistance, pickByProximity, outliers, boundingBox, MODE_SPEED_KMH } from './geo.js?v=202612210855';
-import { buildSchedule, parseClock, formatClock } from './schedule.js?v=202612210855';
-import { encodeState, decodeState } from './share.js?v=202612210855';
-import { makeCache, canonicalOrder } from './cache.js?v=202612210855';
-import { LIBERTY_URL, detailedStyle, simpleStyle } from './mapstyle.js?v=202612210855';
-import { parseShared, placeFromLink, isLink, placeFromCaption, socialSource } from './sharein.js?v=202612210855';
-import { emptyStars, toggleStar, swipe, roles, solveOptions, shapeName, fromShape, keepExisting, rename } from './stars.js?v=202612210855';
+import { mountFeedback } from './feedbackconfig.js?v=202612241010';
+import { solveRoute } from './solver.js?v=202612241010';
+import { geocode, travelMatrix, routeLine, providerName, searchPlaces, tiktokCaption } from './api.js?v=202612241010';
+import { parseLatLon, googleMapsLinks, formatDuration, formatDistance, pickByProximity, outliers, boundingBox, MODE_SPEED_KMH } from './geo.js?v=202612241010';
+import { buildSchedule, parseClock, formatClock } from './schedule.js?v=202612241010';
+import { encodeState, decodeState } from './share.js?v=202612241010';
+import { makeCache, canonicalOrder } from './cache.js?v=202612241010';
+import { LIBERTY_URL, detailedStyle, simpleStyle } from './mapstyle.js?v=202612241010';
+import { parseShared, placeFromLink, isLink, placeFromCaption, socialSource } from './sharein.js?v=202612241010';
+import { emptyStars, toggleStar, swipe, roles, solveOptions, shapeName, fromShape, keepExisting, rename } from './stars.js?v=202612241010';
 
 const MAX_STOPS = 40; // be gentle with the shared free services
 const TEXT_KEY = 'mapme:last-input';
@@ -1351,3 +1352,5 @@ addEventListener('appinstalled', () => (installBtn.hidden = true));
     run({ reveal: true });
   }
 })();
+
+mountFeedback();
