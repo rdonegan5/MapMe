@@ -1,15 +1,15 @@
 // UI: stops, options, geocoding, travel times, solving, map, results, sharing.
 /* global maplibregl */
-import { mountFeedback } from './feedbackconfig.js?v=202612241840';
-import { solveRoute } from './solver.js?v=202612241840';
-import { geocode, travelMatrix, routeLine, providerName, searchPlaces, tiktokCaption } from './api.js?v=202612241840';
-import { parseLatLon, googleMapsLinks, formatDuration, formatDistance, pickByProximity, outliers, boundingBox, MODE_SPEED_KMH } from './geo.js?v=202612241840';
-import { buildSchedule, parseClock, formatClock } from './schedule.js?v=202612241840';
-import { encodeState, decodeState } from './share.js?v=202612241840';
-import { makeCache, canonicalOrder } from './cache.js?v=202612241840';
-import { LIBERTY_URL, detailedStyle, simpleStyle } from './mapstyle.js?v=202612241840';
-import { parseShared, placeFromLink, isLink, placeFromCaption, socialSource } from './sharein.js?v=202612241840';
-import { emptyStars, toggleStar, swipe, roles, solveOptions, shapeName, fromShape, keepExisting, rename } from './stars.js?v=202612241840';
+import { mountFeedback } from './feedbackconfig.js?v=202612260729';
+import { solveRoute } from './solver.js?v=202612260729';
+import { geocode, travelMatrix, routeLine, providerName, searchPlaces, tiktokCaption } from './api.js?v=202612260729';
+import { parseLatLon, googleMapsLinks, formatDuration, formatDistance, pickByProximity, outliers, boundingBox, MODE_SPEED_KMH } from './geo.js?v=202612260729';
+import { buildSchedule, parseClock, formatClock } from './schedule.js?v=202612260729';
+import { encodeState, decodeState } from './share.js?v=202612260729';
+import { makeCache, canonicalOrder } from './cache.js?v=202612260729';
+import { LIBERTY_URL, detailedStyle, simpleStyle } from './mapstyle.js?v=202612260729';
+import { parseShared, placeFromLink, isLink, placeFromCaption, socialSource } from './sharein.js?v=202612260729';
+import { emptyStars, toggleStar, swipe, roles, solveOptions, shapeName, fromShape, keepExisting, rename } from './stars.js?v=202612260729';
 
 const MAX_STOPS = 40; // be gentle with the shared free services
 const TEXT_KEY = 'mapme:last-input';
